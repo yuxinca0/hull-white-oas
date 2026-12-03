@@ -3,6 +3,6 @@
 
 trade_date: 2026-11-23   # T: every market input is taken as of this close
 
-paths:                   # relative to the repository root
-  treasury_raw: data/raw/daily-treasury-rates.csv
+paths:                   # relative to the repository root; {year} and {date} come from trade_date
+  treasury_raw: data/raw/treasury/daily-treasury-rates-{year}.csv   # {year} is filled in from trade_date
   output_dir: data

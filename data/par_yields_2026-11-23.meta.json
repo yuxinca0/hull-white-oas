@@ -1,7 +1,7 @@
 {
   "trade_date": "2026-11-23",
   "source": "U.S. Treasury, Daily Treasury Par Yield Curve Rates (treasury.gov)",
-  "raw_file": "daily-treasury-rates.csv",
+  "raw_file": "daily-treasury-rates-2026.csv",
   "raw_sha256": "9899288d57b3881af1ab1cd332df9fbddec68f47fb81d32defbc539a5b55fcec",
   "raw_date_range": [
     "2026-01-02",
@@ -10,5 +10,5 @@
   "rows_after_T_dropped": 6,
   "history_rows_kept": 224,
   "units": "decimal, bond-equivalent (semiannual) par yields",
-  "created_utc": "2026-12-03T01:19:40+00:00"
+  "created_utc": "2026-12-03T19:32:00+00:00"
 }

@@ -12,6 +12,8 @@ The trade date and paths come from config.yaml; flags override them for one run.
 Usage:
   python scripts/load_par_yields.py
   python scripts/load_par_yields.py --trade-date 2026-11-20
+
+The Treasury file is looked up by the trade date's year (see paths in config.yaml).
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from hwoas.config import load_config
+from hwoas.config import fill_path, load_config
 from hwoas.marketdata.treasury import (
     extract_trade_date,
     filter_point_in_time,
@@ -49,7 +51,12 @@ def main() -> None:
 
     cfg = load_config(args.config)
     trade_date = pd.Timestamp(args.trade_date) if args.trade_date else cfg["trade_date"]
-    raw_path = args.raw or ROOT / cfg["paths"]["treasury_raw"]
+    raw_path = args.raw or ROOT / fill_path(cfg["paths"]["treasury_raw"], trade_date)
+    if not raw_path.exists():
+        raise FileNotFoundError(
+            f"No Treasury file for {trade_date.year}: expected {raw_path}. "
+            "Download that year's Daily Treasury Par Yield Curve Rates from treasury.gov."
+        )
     out_dir = args.out_dir or ROOT / cfg["paths"]["output_dir"]
 
     tag = trade_date.strftime("%Y-%m-%d")

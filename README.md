@@ -10,7 +10,7 @@ Market data from Bloomberg and Fannie Mae PoolTalk are licensed and not included
 
 | Source | Data | In this repository |
 |---|---|---|
-| U.S. Treasury (treasury.gov) | Daily Treasury Par Yield Curve Rates | Yes: `data/raw/daily-treasury-rates.csv` |
+| U.S. Treasury (treasury.gov) | Daily Treasury Par Yield Curve Rates | Yes: `data/raw/treasury/daily-treasury-rates-<year>.csv`, one file per year |
 | Bloomberg | Bond and TBA prices, OAS settings, SOFR swap curve, swaption volatilities, pool factor history | No: place files in `data/raw/bloomberg/` |
 | Fannie Mae PoolTalk | Pool characteristics, loan-level and servicer data | No: place files in `data/raw/pooltalk/` |
 

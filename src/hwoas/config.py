@@ -18,3 +18,11 @@ def load_config(path: Path) -> dict[str, Any]:
         raise ValueError(f"{Path(path).name} must set trade_date")
     cfg["trade_date"] = pd.Timestamp(str(cfg["trade_date"]))
     return cfg
+
+
+def fill_path(template: str, trade_date: pd.Timestamp) -> str:
+    """Fill {year} and {date} in a path template from the trade date.
+
+    Example: "daily-treasury-rates-{year}.csv" -> "daily-treasury-rates-2026.csv"
+    """
+    return template.format(year=trade_date.year, date=trade_date.strftime("%Y-%m-%d"))
