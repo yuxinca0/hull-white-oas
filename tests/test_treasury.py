@@ -1,11 +1,7 @@
-import sys
-from pathlib import Path
-
 import pandas as pd
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from load_par_yields import TENORS, extract_trade_date, filter_point_in_time  # noqa: E402
+from hwoas.marketdata.treasury import TENORS, extract_trade_date, filter_point_in_time
 
 T = pd.Timestamp("2026-11-23")
 
