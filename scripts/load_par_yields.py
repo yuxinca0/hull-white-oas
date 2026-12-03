@@ -7,9 +7,11 @@ and extract the T-date curve, then writes:
   data/par_yields_history_to_<T>.csv    all rows up to T (for sigma estimation)
   data/par_yields_<T>.meta.json         source file, checksum, run time
 
+The trade date and paths come from config.yaml; flags override them for one run.
+
 Usage:
   python scripts/load_par_yields.py
-  python scripts/load_par_yields.py --raw data/raw/daily-treasury-rates.csv --trade-date 2026-11-23
+  python scripts/load_par_yields.py --trade-date 2026-11-20
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from hwoas.config import load_config
 from hwoas.marketdata.treasury import (
     extract_trade_date,
     filter_point_in_time,
@@ -30,9 +33,6 @@ from hwoas.marketdata.treasury import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RAW = ROOT / "data" / "raw" / "daily-treasury-rates.csv"
-DEFAULT_OUT = ROOT / "data"
-DEFAULT_TRADE_DATE = "2026-11-23"
 
 
 def sha256(path: Path) -> str:
@@ -41,30 +41,35 @@ def sha256(path: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--raw", type=Path, default=DEFAULT_RAW, help="Treasury par yield CSV")
-    parser.add_argument("--trade-date", default=DEFAULT_TRADE_DATE, help="Trade date T, YYYY-MM-DD")
-    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--config", type=Path, default=ROOT / "config.yaml", help="Config file")
+    parser.add_argument("--raw", type=Path, help="Treasury par yield CSV (overrides config)")
+    parser.add_argument("--trade-date", help="Trade date T, YYYY-MM-DD (overrides config)")
+    parser.add_argument("--out-dir", type=Path, help="Output folder (overrides config)")
     args = parser.parse_args()
 
-    trade_date = pd.Timestamp(args.trade_date)
-    tag = trade_date.strftime("%Y-%m-%d")
-    args.out_dir.mkdir(parents=True, exist_ok=True)
+    cfg = load_config(args.config)
+    trade_date = pd.Timestamp(args.trade_date) if args.trade_date else cfg["trade_date"]
+    raw_path = args.raw or ROOT / cfg["paths"]["treasury_raw"]
+    out_dir = args.out_dir or ROOT / cfg["paths"]["output_dir"]
 
-    raw = read_raw(args.raw)
+    tag = trade_date.strftime("%Y-%m-%d")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    raw = read_raw(raw_path)
     hist = filter_point_in_time(raw, trade_date)
     curve = extract_trade_date(hist, trade_date)
 
-    curve_path = args.out_dir / f"par_yields_{tag}.csv"
-    hist_path = args.out_dir / f"par_yields_history_to_{tag}.csv"
-    meta_path = args.out_dir / f"par_yields_{tag}.meta.json"
+    curve_path = out_dir / f"par_yields_{tag}.csv"
+    hist_path = out_dir / f"par_yields_history_to_{tag}.csv"
+    meta_path = out_dir / f"par_yields_{tag}.meta.json"
 
     curve.to_csv(curve_path, index=False, float_format="%.6f")
     history_in_decimals(hist).to_csv(hist_path, float_format="%.6f", date_format="%Y-%m-%d")
     meta = {
         "trade_date": tag,
         "source": "U.S. Treasury, Daily Treasury Par Yield Curve Rates (treasury.gov)",
-        "raw_file": args.raw.name,
-        "raw_sha256": sha256(args.raw),
+        "raw_file": raw_path.name,
+        "raw_sha256": sha256(raw_path),
         "raw_date_range": [raw.index.min().strftime("%Y-%m-%d"), raw.index.max().strftime("%Y-%m-%d")],
         "rows_after_T_dropped": int((raw.index > trade_date).sum()),
         "history_rows_kept": int(len(hist)),
@@ -76,7 +81,7 @@ def main() -> None:
     print(f"Trade date T = {tag}")
     print(f"Raw rows {len(raw)}, kept {len(hist)} (<= T), dropped {meta['rows_after_T_dropped']} after T")
     print(curve.to_string(index=False, formatters={"tenor_years": "{:.4f}".format, "par_yield": "{:.4%}".format}))
-    print(f"Saved {curve_path.relative_to(ROOT)}, {hist_path.relative_to(ROOT)}, {meta_path.relative_to(ROOT)}")
+    print(f"Saved {curve_path.name}, {hist_path.name}, {meta_path.name} in {out_dir}")
 
 
 if __name__ == "__main__":

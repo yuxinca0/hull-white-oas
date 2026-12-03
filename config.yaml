@@ -1,0 +1,8 @@
+# Run parameters for the whole project. Scripts read these values;
+# command-line flags can override them for a single run.
+
+trade_date: 2026-11-23   # T: every market input is taken as of this close
+
+paths:                   # relative to the repository root
+  treasury_raw: data/raw/daily-treasury-rates.csv
+  output_dir: data
