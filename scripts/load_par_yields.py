@@ -3,9 +3,9 @@
 Calls hwoas.marketdata.treasury to read the Treasury CSV, keep rows on or before T,
 and extract the T-date curve, then writes:
 
-  data/par_yields_<T>.csv               the T-date curve, one row per tenor
-  data/par_yields_history_to_<T>.csv    all rows up to T (for sigma estimation)
-  data/par_yields_<T>.meta.json         source file, checksum, run time
+  data/processed/par_yields_<T>.csv               the T-date curve, one row per tenor
+  data/processed/par_yields_history_to_<T>.csv    all rows up to T (for sigma estimation)
+  data/processed/par_yields_<T>.meta.json         source file, checksum, run time
 
 The trade date and paths come from config.yaml; flags override them for one run.
 
