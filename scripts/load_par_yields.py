@@ -16,8 +16,6 @@ Usage:
 The Treasury file is looked up by the trade date's year (see paths in config.yaml).
 """
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

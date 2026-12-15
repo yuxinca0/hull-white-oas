@@ -4,8 +4,6 @@ These functions only read and validate data and return DataFrames. Writing outpu
 files is left to the caller (see scripts/load_par_yields.py).
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 
 import pandas as pd

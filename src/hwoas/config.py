@@ -1,7 +1,5 @@
 """Read config.yaml, the single place where run parameters such as the trade date are set."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Any
 
