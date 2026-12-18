@@ -1,6 +1,5 @@
-# Licensed raw data is not committed (Bloomberg, PoolTalk); only the scripts that process it are.
-# Public U.S. Treasury data in data/raw/ IS committed so the curve can be rebuilt after a clone.
-data/raw/bloomberg/
+# PoolTalk raw data is not committed; only the scripts that process it are.
+# U.S. Treasury and Bloomberg raw data in data/raw/ ARE committed so the inputs can be checked and the curve rebuilt after a clone.
 data/raw/pooltalk/
 
 __pycache__/

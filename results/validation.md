@@ -10,19 +10,37 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 |---|---|---|---|---|---|---|
 | V1 | Market data | Rows after the trade date dropped; percent converted to decimal | 2/2 tests passed | All pass | Pass | `tests/test_treasury.py` |
 | V1 | Config | Trade date read from `config.yaml` | 1/1 test passed | All pass | Pass | `tests/test_config.py` |
-| V1 | Interpolation | Knots, piecewise-constant forwards, continuity at cutoff, flat end, $\int f = TR$, extrapolation, bad inputs | 21/21 tests passed | All pass | Pass | `tests/test_interpolation.py` |
+| V1 | Interpolation | Knots, piecewise-constant forwards (right-continuous at knots), short end vs `numpy.interp`, continuity at cutoff, flat end, $\int f = TR$, extrapolation, bad inputs | 23/23 tests passed | All pass | Pass | `tests/test_interpolation.py` |
+| V1 | Linear solver | LU without pivoting on the cubic spline system: min relative pivot, condition number (Treasury 3–30Y test knots) | 0.81; 24.0 | > 0.5; < 100 | Pass | `tests/test_bspline.py` |
+| V1 | Linear solver | Same check on the SOFR 3Y–50Y knots | 0.90; 46.1 | > 0.5; < 100 | Pass | `tests/test_bootstrap.py` |
+| V1 | Linear solver | Tridiagonal LU vs `numpy.linalg.solve`; zero pivot and bad lengths rejected | 5/5 tests passed | All pass | Pass | `tests/test_linalg.py` |
+| V1 | Linear solver | Dense LU with partial pivoting vs `numpy.linalg.solve`; $PA = LU$; zero leading pivot; several right-hand sides; singular matrix rejected | 5/5 tests passed | All pass | Pass | `tests/test_linalg.py` |
+| V1 | Dates | FD holidays; Modified Following; SWPM 1Y/2Y schedules (366/367 days, pay 11/30/2027, 11/29/2028); 18M front stub; all 23 + 32 Bloomberg knot dates | 6/6 tests passed | All exact | Pass | `tests/test_dates.py` |
+| V1 | Instruments | Futures and swap gradients vs finite differences; constraint rows; convexity adjustments; latest SOFR as continuous forward | 7/7 tests passed | $10^{-7}$ relative | Pass | `tests/test_instruments.py` |
+| V1 | Bootstrap | Analytic Jacobian vs central finite differences (linear and spline) | Agree to $10^{-7}$ relative | $10^{-7}$ | Pass | `tests/test_bootstrap.py` |
+| V1 | Bootstrap | Newton iterations and convergence; benchmark `scipy.optimize.root` | 4 iterations, quadratic; knots agree to $10^{-11}$ | ≤ 6; $10^{-11}$ | Pass | `tests/test_bootstrap.py` |
+| V2 | Spline | Cubic B-spline vs SciPy (coefficients, basis, $s, s', s''$) and a dense $4n \times 4n$ solve, 3–30Y tenors | Max difference $8.9 \times 10^{-16}$ | $10^{-12}$ | Pass | `tests/test_bspline.py` |
+| V2 | Spline | Degree-1 B-spline vs `numpy.interp` and Newton-form $P_1$ ($s$, $s'$), 1M–3Y tenors | Max difference $2.8 \times 10^{-17}$; 24/24 tests passed (both degrees) | $10^{-12}$ | Pass | `tests/test_bspline.py` |
+| V2 | Bootstrap | FixedIncome notes Ch. 12 swaps: $P(0,1) = 0.96511029763$, $R(0,1) = 3.551289\%$, $P(0,2) = 0.93542$ | Exact to printed digits | Printed digits | Pass | `tests/test_bootstrap.py` |
+| V2 | Bootstrap | Notes Ch. 12 futures with FOMC steps: $f_1 = 3.889\%$, $f_2$–$f_4$ | $f_1$ exact; $f_2$–$f_4$ within 0.004 bp (notes round $f_1$ first; with $f_1 = 3.889\%$ all digits match) | $5 \times 10^{-7}$ | Pass | `tests/test_bootstrap.py` |
+| V2 | Bootstrap | Sep26 contract: realized SOFR + 96.0650 → stub rate, $P(12/16)$ | 3.98831% (Bloomberg 3.98829%); 0.997458 | $3 \times 10^{-7}$ | Pass | `tests/test_instruments.py` |
 | V2 | Tree, PDE | Non-callable bond price vs closed form | — | TBD | Pending | — |
 | V2 | Calibration | Recover known $\sigma$ from synthetic swaption quotes | — | TBD | Pending | — |
-| V3 | Bootstrap | Max repricing error of the 14 input bonds | — | $10^{-10}$ | Pending | — |
-| V3 | Curve | Minimum forward rate, 0–30Y | — | > 0 | Pending | — |
-| V3 | Curve | Forward jump at the 3Y cutoff | — | < $10^{-8}$ | Pending | — |
-| V3 | Curve | Locality: forward change from a 1 bp bump of each input | — | Reported | Pending | — |
+| V3 | Bootstrap | Max repricing error of the 22 curve instruments (formal curve) | $1.7 \times 10^{-16}$ | $10^{-12}$ | Pass | `tests/test_bootstrap.py` |
+| V3 | Curve | Minimum forward rate, 0–50Y | 2.52% (near 50Y) | > 0 | Pass | `tests/test_bootstrap.py` |
+| V3 | Curve | Forward jump at the 3Y knot | $< 10^{-12}$ | $< 10^{-10}$ | Pass | `tests/test_bootstrap.py` |
+| V3 | Curve | Forwards constant between FOMC days; first segment = latest SOFR; equal steps hold | Exact | $10^{-14}$ | Pass | `tests/test_bootstrap.py` |
+| V3 | Curve | Sensitivity to each quote: analytic $J^{-1}$ vs rebuilding the curve | Central difference: $10^{-7}$ relative; notes' one-sided 1 bp bump: worst 0.5% (50Y), its $O(h)$ error | $10^{-7}$; 1% | Pass | `tests/test_bootstrap.py` |
+| V3 | Curve | 11M swap (not used) priced on the formal curve vs its mid | −0.70 bp (bid–ask 0.60 bp) | Reported | Reported | Section 1.2 vii |
 
 ## Validation
 
 | Kind | Component | Check | Measured | Criterion | Status | Source |
 |---|---|---|---|---|---|---|
-| Benchmarking | Interpolation | Four spline end-condition variants | — | Reported | Pending | `scripts/compare_interpolation.py` |
+| Benchmarking | Bootstrap | Replication of Bloomberg ICVS curve 490 (same inputs, TR linear), both member sets: max discount-factor difference | Up to 20Y: $7.5 \times 10^{-7}$ (screen rounding $5 \times 10^{-7}$). 25Y–50Y: $3.5 \times 10^{-6}$ (zero rate ≤ 0.006 bp), systematic, cause not found | $10^{-6}$ to 20Y; $4 \times 10^{-6}$ beyond | Pass | `tests/test_bootstrap.py` |
+| Benchmarking | Bootstrap | Replication of SWPM 1Y swap discount factors 0.999782, 0.955066, 0.913033 | 0.999782, 0.955066, 0.913036 | $5 \times 10^{-7}$; $4 \times 10^{-6}$ | Pass | `tests/test_bootstrap.py` |
+| Benchmarking | Bootstrap | Knot structure near 9/16–11/26/2027: Bloomberg-style vs FOMC knots with 11M dropped | Bloomberg style: 20 bp forward spike on 9/15–10/25/2027; formal: steps only on FOMC days | Reported | Reported | Section 1.2 vi |
+| Benchmarking | Interpolation | Four spline end-condition variants (0–50Y) | Variant C: no jump at 3Y, forward 2.52% at 50Y; A/B: 2.0/2.3 bp jump, 0.78 bp zero-rate difference at 45.7Y | Reported | Reported | `scripts/compare_interpolation.py` |
 | Benchmarking | Callable bond | PDE vs Monte Carlo + LSM price difference | — | < 2 MC standard errors | Pending | — |
 | Benchmarking | Callable bond, MBS | Model OAS vs Bloomberg OAS on the trade date | — | Reported | Pending | — |
 | Outcomes analysis | Prepayment | Backtest of model CPR vs actual CPR, last 6 months | — | Beats "last month's speed" baseline | Pending | — |
@@ -34,8 +52,8 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 
 Method C, each cutoff bootstrapped separately; changes are measured against the 3Y cutoff in `config.yaml`. Price columns are filled once Parts III and IV are implemented.
 
-| Cutoff | Max zero-rate change vs 3Y, 0–30Y (bp) | Callable bond price change (32nds) | MBS price change (32nds) | Status |
+| Cutoff | Max zero-rate change vs 3Y, 0–50Y (bp) | Callable bond price change (32nds) | MBS price change (32nds) | Status |
 |---|---|---|---|---|
-| 2Y | — | — | — | Pending |
+| 2Y | 0.47 (at 2.4Y) | — | — | Curve done; prices pending |
 | 3Y (used) | 0 | 0 | 0 | Baseline |
-| 5Y | — | — | — | Pending |
+| 5Y | 0.15 (at 4.5Y) | — | — | Curve done; prices pending |

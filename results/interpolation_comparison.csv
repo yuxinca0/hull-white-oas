@@ -1,0 +1,5 @@
+variant,description,forward_jump_at_cutoff_bp,forward_at_last_knot_pct,forward_min_beyond_cutoff_pct,forward_max_beyond_cutoff_pct,max_zero_rate_diff_vs_C_bp,at_maturity_years
+A,"All knots, default ends",-1.9861,2.2784,2.2784,5.0244,0.7833,45.7380
+B,"Knots from cutoff, default ends",-2.3034,2.2784,2.2784,5.0244,0.7833,45.7380
+C,"Knots from cutoff, clamped + natural",-0.0000,2.5198,2.5198,5.0244,0.0000,
+D,"All knots, natural at both ends",-1.9861,2.5198,2.5198,5.0244,0.0998,3.3624

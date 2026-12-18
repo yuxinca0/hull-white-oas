@@ -4,7 +4,7 @@
 
 | Part | Component | Input | Output |
 |---|---|---|---|
-| I | Yield curve construction | Treasury par yields on the trade date | Discount factors, zero and forward rates at any maturity |
+| I | Yield curve construction | SOFR fixings, SOFR futures and SOFR OIS swaps on the trade date | Discount factors, zero and forward rates at any maturity |
 | II | Hull-White model and calibration | Yield curve, swaption volatilities | Calibrated mean reversion and volatility |
 | III | Callable bond pricing | Hull-White model, bond terms, market prices | Price, OAS, duration, convexity (tree, PDE, Monte Carlo) |
 | IV | Mortgage pass-through OAS | Hull-White model, pool data, TBA price | Fair price, pay-up, OAS, risk measures |
@@ -33,7 +33,7 @@ Verification comes first: if the code does not do what the specification says, j
 |---|---|---|---|
 | V1. Property tests | Properties that must hold for any input | Interpolated curve passes through every knot; forward continuous at the cutoff; $\int_0^T f\,du = TR(T)$ | `tests/` |
 | V2. Known-answer tests | Agreement with closed forms or known parameters | Tree and PDE prices of a non-callable bond converge to the closed form; calibration recovers a known $\sigma$ from synthetic quotes | `tests/` |
-| V3. Real-data checks | Sensible results on the 2026-11-23 data | All 14 input bonds reprice to par; forwards stay positive; a 1 bp bump of one input moves risk mainly at nearby tenors | `tests/`, `results/validation.md` |
+| V3. Real-data checks | Sensible results on the 2026-11-23 data | Every curve instrument reprices to its quote; forwards stay positive; the curve's sensitivity to each quote agrees with bump-and-rebuild | `tests/`, `results/validation.md` |
 
 #### iii. Validation: four kinds of evidence
 
@@ -55,14 +55,182 @@ Verification comes first: if the code does not do what the specification says, j
 
 ### 1.1 Market data
 
-- **Source:** U.S. Treasury, Daily Treasury Par Yield Curve Rates (treasury.gov), close of 2026-11-23.
-- **Tenors (14):** 1M, 1.5M, 2M, 3M, 4M, 6M, 1Y, 2Y, 3Y, 5Y, 7Y, 10Y, 20Y, 30Y.
-- **Units:** bond-equivalent (semiannual) par yields. They are par yields, not zero rates, so they must be bootstrapped before use.
-- **Files:** raw data in `data/raw/treasury/`; the trade-date curve in `data/processed/par_yields_2026-11-23.csv`, produced by `scripts/load_par_yields.py`. Only data published on or before the trade date is used.
+- **Curve:** USD SOFR OIS curve, Bloomberg curve 490 (S490), close of 2026-11-23.
+- **Instruments:** 46 published daily SOFR fixings (9/16–11/20/2026); settlement prices of the 3M SOFR futures Sep26, Dec26, Mar27 and Jun27; SOFR OIS par swaps 11M, 1Y, 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y (bid and ask). The 11M swap is loaded but not used in the formal curve (Section 1.2 ii).
+- **Units and quotes:** futures as prices (rate = 100 − price); swaps as par rates in percent, used at (bid + ask)/2; SOFR fixings in percent, ACT/360, one day each (a fixing covers weekends and holidays until the next one).
+- **Other inputs:** convexity adjustments implied by Bloomberg's member rates; FOMC decision dates from the Federal Reserve; swap conventions from Bloomberg SWPM; Bloomberg's own stripped curves for validation only.
+- **Files:** `data/raw/bloomberg/` and `data/raw/fed/`, read by `src/hwoas/marketdata/sofr.py`; file-by-file description in `data/DATA_SOURCES.md`. Only data published on or before the trade date is used. The Sep26 contract's final settlement (12/16/2026) is after the trade date and is not used.
+- **Why SOFR, not Treasuries:** see Section 1.2 v. The Treasury par yield curve (`data/raw/treasury/`, `scripts/load_par_yields.py`) is kept only as an optional comparison.
 
 ### 1.2 Bootstrap
 
-*To be written.*
+Code: `src/hwoas/curve/bootstrap.py` (solver), `src/hwoas/curve/instruments.py` (pricing equations and constraints), `src/hwoas/curve/sofr_curve.py` (inputs, knots and constraints), `src/hwoas/dates.py` (calendar and schedules), `src/hwoas/marketdata/sofr.py` (data loading).
+
+#### i. Purpose
+
+Find the discount curve $P(0,T)$ that reprices every curve instrument exactly to its market quote on 2026-11-23. The curve is the input to everything that follows: the Hull-White drift $\theta(t)$, the callable bond and MBS cash-flow discounting, and the OAS.
+
+#### ii. Overview
+
+The curve is the USD SOFR OIS curve (Bloomberg curve 490). It is built from three kinds of market data, following the FixedIncome2025 notes, Ch. 12:
+
+| Maturity range | Instruments | Quote used |
+|---|---|---|
+| 9/16/2026 – today | Published daily SOFR fixings (46 days) | Realized part of the contract already fixing |
+| today – 9/15/2027 | 3M SOFR futures Sep26, Dec26, Mar27, Jun27 | 100 − settlement price − convexity adjustment |
+| 1Y – 50Y | SOFR OIS par swaps 1Y, 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y | Mid par rate |
+
+**The short end steps on FOMC days.** The expected overnight rate can only change when the FOMC changes the policy rate, so the short-end knots are placed on the days FOMC rate decisions take effect (the day after each decision), not at the instrument maturities. Linear interpolation in $TR$ between these knots gives a forward curve that is constant between meetings and jumps only on FOMC days, as in the notes' Ch. 12 timeline (step function, then spline).
+
+**Why the 11M swap is dropped.** The FOMC meeting of October 26–27, 2027 will not announce a policy decision: the Federal Reserve set it aside for a review of monetary policy strategy (revised 2027 schedule, press release of November 12, 2026). The next rate decision after September 15, 2027 is therefore November 17, 2027, so the expected overnight rate is constant from 9/16 to 11/18/2027, and the curve has a single unknown forward on that segment. The 11M swap (ends 10/25/2027) and the 1Y swap (ends 11/26/2027) both fall almost entirely in it. Two quotes cannot both be fitted exactly with one unknown, unless an extra knot is added at a date with no FOMC decision. Section vi shows that every such extra knot creates a spurious forward spike or dip. The 1Y swap is kept, because it is the benchmark tenor and more liquid than 11M, and the 11M swap is dropped. Every forward jump in the short end then falls on an FOMC decision day.
+
+The notes' principle is "whenever there is a quote, we don't impose ad hoc assumptions". It presumes there are no more quotes than unknown segments. That fails here only because of the October meeting, so dropping 11M does not depart from the notes. Where there are fewer quotes than segments, the notes' two assumptions close the system: the first segment is set to the latest overnight rate, and the forward steps are equal inside a futures quarter that contains two unknown segments.
+
+All equations are solved together by Newton's method rather than one at a time; section v explains why.
+
+#### iii. Data
+
+- Bloomberg S490 members, futures + OIS version (`data/raw/bloomberg/s490_members_futures_ois_2026-11-23.xlsx`); swaps at (bid + ask)/2, which equals Bloomberg's curve-side "Mid".
+- SR3 settlement prices on 2026-11-23 and SOFR fixings 9/16–11/20/2026 (typed from Bloomberg HP screens).
+- FOMC decision dates, `data/raw/fed/fomc_decisions.csv` (Federal Reserve meeting calendar; revised 2027 schedule of 2026-11-12).
+- Conventions from Bloomberg SWPM, listed in `data/DATA_SOURCES.md`: spot T+2; fixed leg annual ACT/360; floating leg SOFR compounded daily, annual, ACT/360; Modified Following on accrual and pay dates, rolled backward from maturity; payment 2 business days after accrual end; Federal Reserve (FD) holiday calendar.
+- Bloomberg's stripped curves for both member sets (`icvs_s490_stripped_*.csv`) and the SWPM 1Y cash flows, used only for validation.
+
+#### iv. Specification
+
+**Time and unknowns.** $t$ is in years from 2026-11-23, ACT/365. The unknowns are $x_j = TR(0, T_j)$ at the knots $T_j$; between knots $TR$ is interpolated as in Section 1.3, linear up to the 3Y swap knot (11/26/2029) and cubic spline beyond.
+
+**Knots (25).**
+
+| Knots | Dates |
+|---|---|
+| FOMC effective days (8) | 12/10/2026, 1/28, 3/18, 4/29, 6/10, 7/29, 9/16, 11/18/2027 |
+| Swap last accrual dates (17) | 18M, 2Y, 3Y, …, 40Y, 50Y |
+
+**Equations (25).**
+
+| Equation | Count | Model side | Market side |
+|---|---|---|---|
+| SR3 future on $[s, e]$ | 4 | $\dfrac{1}{\tau}\left(G \dfrac{P(0,s)}{P(0,e)} - 1\right)$, $\tau$ = days/360 | $(100 - \text{price})/100 - c$ |
+| OIS par swap | 18 | $\dfrac{\sum_i \left(P(0,s_i)/P(0,e_i) - 1\right) P(0,p_i)}{\sum_i \tau_i P(0,p_i)}$ | Mid par rate |
+| First segment | 1 | $f$ on [today, 12/10/2026] | Latest SOFR, 3.92% (ACT/360) = 3.974% continuous ACT/365 |
+| Equal steps, Mar27 contract | 1 | $f_{3/18} - f_{1/28} = f_{4/29} - f_{3/18}$ | — |
+| Equal steps, Jun27 contract | 1 | $f_{6/10} - f_{4/29} = f_{7/29} - f_{6/10}$ | — |
+
+Here $s_i, e_i, p_i$ are the accrual start, accrual end and payment date of swap period $i$. For the Sep26 contract, which is already fixing, $s < 0$: $G = \prod_k (1 + r_k d_k / 360)$ over the published fixings from 9/16 to today, and $P(0,s)$ is replaced by $P(0,0) = 1$. For the other contracts $G = 1$. The convexity adjustments $c$ are those implied by Bloomberg's member rates: Dec26 0.047 bp, Mar27 0.181 bp, Jun27 0.390 bp, Sep26 0.
+
+**Solver.** Newton's method on $F(x) = 0$, where $F$ stacks model minus market for the 22 instruments and the residuals of the 3 linear constraints.
+
+1. Start from a flat curve at the median quote, $x_j = \bar q\, T_j$.
+2. Solve $J\,\Delta x = -F$ by LU decomposition with partial pivoting ($PJ = LU$, Doolittle form).
+3. If the full step does not reduce $\max|F|$, halve it (at most 30 times).
+4. Stop when $\max|F| \le 10^{-13}$, or raise an error after 50 iterations.
+
+The Jacobian is analytic: $J_{ij} = \sum_k \dfrac{\partial R_i}{\partial P(t_k)}\,\bigl(-P(t_k)\bigr)\,w_j(t_k)$, where $w_j(t) = \partial TR(t)/\partial TR_j$ is the interpolant through the unit vector $e_j$ (`TRInterpolator.tr_weights`). This is exact because the interpolant, including the clamped slope at the cutoff, is linear in the knot values. The constraint rows are constant.
+
+**Result on 2026-11-23.** The solver converges in 4 iterations, with $\max|F| = 1.7\times10^{-16}$ and condition number of $J$ = $5.5\times10^3$. The short-end forwards (continuous, ACT/365) are:
+
+| Segment | Forward | Set by |
+|---|---|---|
+| 11/23/26 – 12/10/26 | 3.974% | Latest SOFR (assumption) |
+| 12/10/26 – 1/28/27 | 4.221% | Sep26 contract |
+| 1/28/27 – 3/18/27 | 4.401% | Dec26 contract |
+| 3/18/27 – 4/29/27 | 4.488% | Mar27 contract + equal steps |
+| 4/29/27 – 6/10/27 | 4.575% | Mar27 contract + equal steps |
+| 6/10/27 – 7/29/27 | 4.603% | Jun27 contract + equal steps |
+| 7/29/27 – 9/16/27 | 4.631% | Jun27 contract + equal steps |
+| 9/16/27 – 11/18/27 | 4.764% | 1Y swap |
+| 11/18/27 – 5/25/28 | 4.565% | 18M swap |
+
+**Replication set-up** (validation only, `replication_inputs`). One knot at each instrument's last date and $TR$ linear everywhere, which is Bloomberg's "Step Forward (Cont)". It is run on both Bloomberg member sets, futures + OIS (with 11M) and OIS only (1W–50Y), with the same instruments and solver.
+
+#### v. Rationale
+
+- **SOFR curve.** Hull-White volatility is calibrated to SOFR swaptions, Bloomberg's OAS is quoted against S490, and FHLB and MBS investors hedge with SOFR swaps. The curve and the volatilities therefore come from the same market.
+- **Instruments by maturity.** These are the notes' Ch. 12 choice and standard practice: futures are the most liquid instruments in the first year, and swaps are the most liquid beyond it. The Sep27 contract is not used because it overlaps the 1Y swap.
+- **FOMC knots (notes Ch. 12).** The notes state that the forward is a piecewise constant function with discontinuities at the FOMC meeting dates. Steps at instrument maturities instead put jumps where no policy change can happen. Section vi shows that they create a 20 bp forward spike between 9/15 and 10/25/2027. This matters for pricing: the Hull-White drift $\theta(t)$ depends on the slope of $f(0,t)$, so a spurious spike becomes a spurious drift in the tree, the PDE and the Monte Carlo paths.
+- **Dropping 11M.** See ii. The choice follows from the October 2027 meeting having no policy decision; it is not a preference for one data source.
+- **First segment fixed at the latest SOFR (notes Ch. 12).** With FOMC knots, the short end has 8 unknown segments and only 6 quotes. The notes close the gap with two assumptions. Fixing the first segment uses an observed rate instead of a further assumption. Leaving it unknown would require a third ad hoc condition, against the notes' principle.
+- **Equal steps (notes Ch. 12).** The Mar27 and Jun27 contracts each span two FOMC decisions, so each has two new unknown segments. The notes assume equal forward steps in that case; the same rule is applied to both contracts.
+- **Effective day = decision day + 1.** A decision announced on day $d$ moves the overnight rate from day $d+1$, since it is published at 2 p.m. and the new administered rates apply from the next day. The notes' example puts the step on the meeting date itself; the difference is one day per step.
+- **Global Newton instead of the notes' sequential bootstrap.** In the notes' set-up (whole-year tenors, payment on the knot, no spline during the bootstrap), each new instrument adds one knot and the Jacobian is lower triangular, so the sequential bootstrap is forward substitution. `test_lecture_swaps` checks that the Jacobian is lower triangular in that case. Three features of the real data break this structure:
+  1. the 2-day payment delay puts the last payment after its own knot, so the floating leg no longer collapses to $1 - P(T)$;
+  2. the cubic spline beyond 3Y is global: every long knot moves every long discount factor;
+  3. the FOMC segments and the equal-step conditions couple neighbouring unknowns.
+  
+  The equations and assumptions are the notes'; only the way they are solved changes. Newton's method is not in either set of lecture notes. It is the standard way to solve a square nonlinear system with an available Jacobian, and it is used for global curve fitting in practice (Andersen and Piterbarg, 2010, Vol. I, Ch. 6).
+- **LU with partial pivoting.** LU and $Ax = b$ come from the numerical analysis lectures of 09/17 and Lecture 10, which use the Crout form ($u_{ii} = 1$) without pivoting. The Doolittle form ($l_{ii} = 1$) is used here; it differs from Crout only by a diagonal scaling and is the standard form for pivoting (Golub and Van Loan, Alg. 3.4.1). Pivoting is required here: the equal-step rows have coefficients like $(1, -2, 1)$ and can put a zero on the diagonal.
+- **Analytic Jacobian.** It is exact and needs no extra bootstraps. The notes compute risk by bump-and-revaluate (Ch. 6 and Ch. 12), which is a one-sided finite difference with step 1 bp (numerical analysis Lecture 10, error $O(h)$). It agrees with the analytic sensitivity to 0.5% at 50Y (viii).
+
+#### vi. Alternatives
+
+**Knot structures around 9/16–11/26/2027.** All four structures below reprice every instrument they use to $10^{-16}$. Forwards are in %.
+
+| Structure | 9/16 – 10/25 | 10/25 – 11/18 | 11/18 – 11/26 | After 11/26 | Verdict |
+|---|---|---|---|---|---|
+| Instrument knots after the futures (Bloomberg style), 11M and 1Y kept | 4.822 | 4.643 | 4.643 | 4.565 | 18 bp step on 10/25, a day with no FOMC decision |
+| FOMC knots + extra knot at the 1Y date, 11M and 1Y kept | 4.822 | 4.822 | **4.105** | 4.565 | 72 bp dip over 8 days |
+| **FOMC knots, 11M dropped (used)** | 4.764 | 4.764 | 4.565 | 4.565 | Steps only on 9/16 and 11/18 (FOMC days) |
+| FOMC knots, 1Y dropped | 4.822 | 4.822 | 4.545 | 4.545 | Also steps only on FOMC days, but keeps the less liquid tenor |
+
+**Bloomberg's own construction** (instrument knots, linear $TR$, futures + 11M). This is replicated as a check (viii) but not used. It places the 9/15–10/25/2027 forward at 4.82%, between 4.62% and 4.64% on either side, which is a 20 bp spike in a window with no rate decision.
+
+**OIS only, no futures** (Bloomberg's default member set). This curve has a smooth short end. It is not used because futures are the most liquid short-end instruments and the notes build the curve from them. It is kept as a sensitivity case for Parts III and IV.
+
+**Other solution methods.**
+
+| Method | Status |
+|---|---|
+| Sequential closed-form bootstrap (notes) | Not applicable to the real conventions (v); reproduced exactly in the notes' set-up as a test |
+| Sequential bootstrap with an outer iteration for the spline (QuantLib-style) | Same solution, more code paths; no advantage here |
+| Finite-difference Jacobian | Used only in tests; truncation error and one extra bootstrap per knot per iteration |
+| Least-squares fit, quotes not repriced exactly (Svensson, smoothing splines) | Rejected: a pricing curve must reprice its inputs; suits research curves (Gürkaynak, Sack and Wright, 2007) |
+| `scipy.optimize.root` | Test benchmark only; agrees to $10^{-11}$ |
+
+#### vii. Assumptions and Limitations
+
+- **Futures–OIS gap.** The futures put the June–September 2027 forward at 4.60–4.63%. The 1Y swap needs 4.76% for 9/16–11/18. The convexity adjustments (at most 0.4 bp) cannot explain a gap of about 13 bp. It reflects a basis between the futures and OIS markets, and in the curve it shows up as a step at the September 15, 2027 meeting. A step there is economically allowed, but its size is partly basis rather than an expected rate change.
+- **Assumption-driven segments.** Four segments (3/18–9/16/2027) rest partly on the equal-step assumption. Other closing rules, for example equal forwards on the two segments, would give a different split between meetings with the same contract averages.
+- **First segment.** It is fixed at a single day's SOFR (11/20/2026). SOFR moves several bp from day to day, and the fixing for the trade date itself is published only the next day. Because the 12/10–12/16 segment is only 6 days long, the forward there moves 3.9 bp for each 1 bp change in the Sep26 contract.
+- **No FOMC steps beyond 11/18/2027.** After the last modeled decision, the forward is constant up to the 18M knot (5/25/2028) and then follows the linear-then-spline interpolation of Section 1.3. The 2028 meetings are not modeled as steps, as in the notes, where the step function gives way to the spline after the last FOMC date covered by the instruments.
+- **11M quote not used.** Its information is lost. The cost is small, because the 1Y swap covers the same segment, but the 11M swap is not repriced: the curve values it 0.70 bp below its mid, slightly outside its 0.60 bp bid–ask spread.
+- **Conventions not modeled.** Projected floating legs ignore the 1-day rate cut-off. Its effect is zero while the forward is constant over the last two days of a period, which holds for all periods except those that end on a knot.
+- **Convexity adjustments taken from Bloomberg.** They are not modeled. A Hull-White estimate with the Part II volatility can check them later.
+- **Holiday calendar.** The Federal Reserve calendar is generated by rule. Future changes to holidays (new holidays, one-off closures) are not known.
+
+#### viii. Testing
+
+`tests/test_bootstrap.py` (15 tests), `tests/test_instruments.py` (7), `tests/test_dates.py` (6), and 5 LU tests in `tests/test_linalg.py`.
+
+| Check | Result | Test |
+|---|---|---|
+| **V2, notes Ch. 12 swaps:** $P(0,1) = 0.96511029763$, $R(0,1) = 3.551289\%$, $P(0,2) = 0.93542$ | Exact to the printed digits | `test_lecture_swaps` |
+| **V2, notes Ch. 12 futures** with FOMC steps, overnight rate and equal steps | $f_1 = 3.889\%$; $f_2$–$f_4$ within 0.004 bp. The notes round $f_1$ before computing $f_2$; with $f_1$ fixed at 3.889%, $f_2$–$f_4$ match to all printed digits | `test_lecture_futures_forwards`, `test_lecture_futures_with_rounded_f1_exact` |
+| Notes' set-up gives a lower-triangular Jacobian (sequential bootstrap = forward substitution) | Upper triangle exactly zero | `test_lecture_swaps` |
+| Analytic Jacobian vs central finite differences, with linear and spline interpolation | Agree to $10^{-7}$ relative | `test_analytic_jacobian_matches_finite_differences` |
+| Newton converges quadratically | 4 iterations: $5.4\times10^{-3}$, $3.4\times10^{-4}$, $5.1\times10^{-6}$, $1.4\times10^{-9}$, $1.7\times10^{-16}$ | `test_newton_converges_quadratically` |
+| Newton vs `scipy.optimize.root` (benchmark) | Same knots to $10^{-11}$ | `test_newton_matches_scipy_root` |
+| LU with partial pivoting vs `numpy.linalg.solve`; zero leading pivot; $PA = LU$; singular matrix raises | Agree to $10^{-12}$ | `tests/test_linalg.py` |
+| Instrument gradients vs finite differences | Agree to $10^{-7}$ relative | `test_future_gradients`, `test_swap_gradient_with_payment_delay` |
+| Sep26 contract: realized SOFR + 96.0650 → stub 3.98831% (Bloomberg 3.98829%), $P(12/16) = 0.997458$ | Within $3\times10^{-7}$ | `test_sep26_contract_reproduces_bloomberg_stub` |
+| Dates: holidays, Modified Following, SWPM 1Y and 2Y schedules (366 and 367 days, pay 11/30/2027 and 11/29/2028), 18M front stub | Exact | `tests/test_dates.py` |
+| **Replication:** all 23 + 32 Bloomberg knot dates | Exact | `test_knot_dates_match_bloomberg` |
+| **Replication:** discount factors vs Bloomberg ICVS, both member sets | $\le 7.5\times10^{-7}$ up to 20Y (screen rounding $5\times10^{-7}$); 25Y–50Y up to $3.5\times10^{-6}$ (zero rate 0.005 bp), systematic and growing with maturity, cause not found | `test_replicates_bloomberg_discount_factors` |
+| **Replication:** SWPM 1Y discount factors 0.999782, 0.955066, 0.913033 | First two exact; third 0.913036 | `test_replicates_swpm_1y_discount_factors` |
+| **V3:** every input of the formal curve repriced | $\max|F| < 10^{-12}$ | `test_formal_reprices_every_input` |
+| **V3:** forwards positive; no jump at the 3Y knot | Minimum 2.52% (near 50Y); jump $< 10^{-12}$ | `test_formal_forwards_positive_and_smooth_at_3y` |
+| **V3:** forwards constant between FOMC days; first segment = latest SOFR; equal steps hold | Exact | `test_formal_forwards_step_only_on_fomc_days` |
+| **V3:** $\partial TR/\partial q = J^{-1}$ vs rebuilding the curve | Central difference ($h = 10^{-6}$): $10^{-7}$ relative. Notes' one-sided 1 bp bump: within 1%, worst 0.5% at 50Y, the $O(h)$ truncation error of a one-sided difference | `test_quote_sensitivity_matches_bump_and_rebuild` |
+
+What was tried for the 25Y–50Y replication gap: removing the payment delay and observing Saturday holidays on Fridays. Neither removes it. The gap is below 0.006 bp in zero rate and does not affect any conclusion.
+
+**References for this section** (full entries in References):
+
+- Keogh (2024), "Bootstrapping a SOFR curve": OIS par swap pricing condition and the sequential closed-form bootstrap when every payment date is a curve node.
+- FixedIncome2025 notes, Ch. 12: curve instruments, FOMC-step forwards, overnight rate for the first segment, equal-step assumption, joint use of overlapping quotes; Ch. 6: bump-and-revaluate.
+- Federal Reserve press release of 2026-11-12: revised 2027 FOMC schedule (no policy decision at the October 26–27 meeting).
+- Andersen and Piterbarg (2010), Vol. I, Ch. 6: global curve construction.
+- Golub and Van Loan (2013), Section 3.4: Gaussian elimination with partial pivoting.
 
 ### 1.3 Interpolation
 
@@ -70,91 +238,135 @@ Code: `src/hwoas/curve/interpolation.py` (`TRInterpolator`). Comparison of alter
 
 #### i. Purpose
 
-Turn the 14 bootstrapped knots into a continuous curve, so that discount factors and forward rates can be read at any maturity: for example at coupon dates between knots during the bootstrap, and on every time step of the Hull-White tree, PDE grid and Monte Carlo paths.
+Turn the 25 bootstrapped knots into a continuous curve, so that discount factors and forward rates can be read at any maturity: for example at coupon dates between knots during the bootstrap, and on every time step of the Hull-White tree, PDE grid and Monte Carlo paths.
 
 #### ii. Overview
 
-Interpolation is applied to the time-weighted zero rate $TR(0,T)$. Up to a cutoff (3 years) the knots are joined linearly in $TR$; beyond it a cubic spline in $TR$ is used. The spline is clamped at the cutoff and natural at the last knot. This follows the scheme in the FixedIncome2025 course notes (Ch. 5), with end conditions chosen so that the forward curve has no artificial jump at the cutoff and does not bend away at 30Y.
+Interpolation is applied to the time-weighted zero rate $TR(0,T)$. Up to a cutoff (3 years) the knots are joined by a linear spline in $TR$, built as a degree-1 B-spline; beyond it a cubic spline in $TR$ is used, built as a cubic B-spline. Both use the same Cox–de Boor basis and differ only in degree. The spline is clamped at the cutoff and natural at the last knot. This follows the scheme in the FixedIncome2025 course notes (Ch. 5), with end conditions chosen so that the forward curve has no artificial jump at the cutoff and does not bend away at 50Y.
 
 #### iii. Data
 
-- Knots $(T_i, TR_i)$, $i = 1,\dots,14$, from the bootstrap (Section 1.2).
-- Cutoff in years, set in `config.yaml` (`curve.cutoff_years`, default 3.0). It must be one of the knots.
+- Knots $(T_i, TR_i)$, $i = 1,\dots,25$, from the bootstrap (Section 1.2): 8 FOMC effective days up to 11/18/2027, then the 18M–50Y swap dates.
+- Cutoff in years, set in `config.yaml` (`curve.cutoff_years`, default 3.0). It must be the tenor of one of the swaps; 3.0 means the 3Y swap knot, 11/26/2029 ($t = 3.011$).
 
 #### iv. Specification
 
 | Region | Rule | Implied forward $f(0,T)$ |
 |---|---|---|
 | $T < T_1$ | Flat zero rate: $TR(T) = T \cdot TR_1 / T_1$ | Constant |
-| $T_1 \le T \le T_c$ | Linear in $TR$ between knots | Piecewise constant (right-continuous at knots) |
+| $T_1 \le T \le T_c$ | Linear spline (degree-1 B-spline) in $TR$ | Piecewise constant (right-continuous at knots) |
 | $T_c < T \le T_n$ | Cubic spline in $TR$ on the knots $T_c,\dots,T_n$ | Smooth (piecewise quadratic) |
 | $T > T_n$ | Flat forward: $TR$ grows linearly with the slope at $T_n$ | Constant |
 
-Spline end conditions, where $T_c$ is the cutoff and $T_n = 30$Y:
+Spline end conditions, where $T_c$ is the cutoff and $T_n$ the 50Y knot:
 
 - **Clamped at $T_c$:** $s'(T_c)$ equals the slope of the last linear segment, $\dfrac{TR_c - TR_{c-1}}{T_c - T_{c-1}}$.
 - **Natural at $T_n$:** $s''(T_n) = 0$, which is $f'(0,T_n) = 0$.
 
-Forward rates are computed exactly from the interpolant (segment slopes and the spline's first derivative), not by finite differences.
+Forward rates are computed exactly as the first derivative of the degree-1 and cubic B-splines, not by finite differences.
+
+**Short-end construction** (`hwoas.numerics.bspline`, degree 1). With knots $x_0 = T_1 < \dots < x_c = T_c$ and values $y_j = TR(x_j)$:
+
+- **Knot vector:** the knots with each end repeated twice, $(x_0, x_0, x_1, \dots, x_{c-1}, x_c, x_c)$, giving $c + 1$ hat functions $B_{i,1}$. Up to 3Y: 11 knots (8 FOMC days, 18M, 2Y, 3Y), 11 basis functions.
+- **Basis:** the same Cox–de Boor recursion as below with $k = 1$. $B_{i,0}$ is the indicator of $[t_i, t_{i+1})$ (closed only on the last interval), so a point on a knot belongs to the interval on its right.
+- **Coefficients:** $B_{i,1}(x_j) = 1$ if $i = j$ and $0$ otherwise, so interpolation gives $c_i = y_i$ directly; no linear system is solved.
+- **Value and derivative:** on $[x_i, x_{i+1})$, $s(x) = y_i + \dfrac{y_{i+1} - y_i}{x_{i+1} - x_i}(x - x_i)$, the degree-1 interpolating polynomial through the two end points in Newton form. $s'$ is the first divided difference on each interval: a right-continuous step function.
+
+**Long-end construction** (`hwoas.numerics.bspline`, degree 3; `hwoas.numerics.linalg`). With spline knots $x_0 = T_c < \dots < x_m = T_n$ and values $y_j = TR(x_j)$:
+
+- **Knot vector:** the knots with each end repeated four times, $(x_0, x_0, x_0, x_0, x_1, \dots, x_{m-1}, x_m, x_m, x_m, x_m)$, giving $m + 3$ cubic basis functions $B_{i,3}$. For the 3Y–50Y swaps: 15 knots, 21 entries in the knot vector, 17 basis functions.
+- **Basis:** Cox–de Boor recursion,
+  $B_{i,k}(x) = \dfrac{x - t_i}{t_{i+k} - t_i} B_{i,k-1}(x) + \dfrac{t_{i+k+1} - x}{t_{i+k+1} - t_{i+1}} B_{i+1,k-1}(x)$, with $0/0 := 0$.
+  Derivatives: $B'_{i,k} = k\left[\dfrac{B_{i,k-1}}{t_{i+k} - t_i} - \dfrac{B_{i+1,k-1}}{t_{i+k+1} - t_{i+1}}\right]$, applied twice for $B''$.
+- **Spline:** $s(x) = \sum_i c_i B_{i,3}(x)$. The $m + 3$ coefficients solve, in this row order,
+  $s(x_0) = y_0,\ s'(x_0) = \text{left slope},\ s(x_j) = y_j\ (j = 1,\dots,m-1),\ s''(x_m) = 0,\ s(x_m) = y_m.$
+  Each row involves at most three neighbouring basis functions, so the matrix is tridiagonal.
+- **Linear solve:** LU decomposition of the tridiagonal matrix without pivoting ($u_0 = d_0$, $l_i = a_i / u_{i-1}$, $u_i = d_i - l_i c_{i-1}$; then $Ly = b$, $Ux = y$), i.e. the Thomas algorithm. A zero pivot raises an error.
 
 #### v. Rationale
 
 - **Interpolate $TR$, not $R$ or $P$.** The forward rate is the derivative of $TR$, so the shape of the forward curve is controlled directly.
-- **Linear in $TR$ at the short end.** The forward rate is the short rate the market expects at time $T$. The policy rate changes only at FOMC meetings, so expected short rates are constant between meetings. Linear $TR$ gives exactly this piecewise-constant forward curve.
+- **Linear in $TR$ at the short end.** The forward rate is the short rate the market expects at time $T$. The policy rate changes only at FOMC meetings, so expected short rates are constant between meetings. Linear $TR$ gives exactly this piecewise-constant forward curve. In the literature this is "raw interpolation" (linear in $-\ln P$; Hagan and West, 2006), the most common short-end choice in practice.
+- **Linear part built as a degree-1 B-spline.** The whole curve then uses one construction, the Cox–de Boor recursion, with degree 1 before the cutoff and degree 3 after it (numerical analysis lecture of 10/29, which derives the $k = 1$ hat functions; FixedIncome2025 notes 5.27–5.29). The forward rate comes from the same B-spline derivative formula on both sides of the cutoff. The degree-1 case needs no linear solve, so it adds no numerical risk.
 - **Spline beyond the cutoff.** The FOMC schedule is not known several years ahead, so there is no reason for steps; a smooth forward curve is the natural choice. Smoothness also matters for the Hull-White drift $\theta(t)$, which depends on $f(0,t)$.
 - **Clamped at the cutoff.** The 3-year cutoff is a modeling choice, not a market event, so the forward curve should not jump there. Clamping fixes the spline slope at the cutoff to the slope of the last linear segment, which keeps $f(0,T)$ continuous.
-- **Natural at 30Y.** The market gives no information beyond 30 years. A natural end makes the forward curve flat at 30Y, a neutral assumption, instead of following whatever trend the last cubic piece happens to have.
+- **Natural at 50Y.** The market gives no information beyond 50 years. A natural end makes the forward curve flat at 50Y, a neutral assumption, instead of following whatever trend the last cubic piece happens to have.
+- **B-spline construction.** The B-spline is the spline construction taught in the course (numerical analysis lecture of 10/29; FixedIncome2025 notes 5.26–5.37). It gives the same interpolant as other constructions (see vi); its advantage is that the basis extends directly to fitted (least-squares) curves if the curve is later fitted rather than interpolated.
+- **Tridiagonal LU solve.** LU decomposition and solving $Ax = b$ are from the numerical analysis lectures of 09/17 and the finite-difference lecture. LU is used instead of Cholesky because the system is not symmetric; the same solver will be reused for the Crank–Nicolson steps of the Hull-White PDE (Part II), whose matrices are also tridiagonal and not symmetric.
 - **Cutoff at 3 years.** The course notes put the cutoff "around 3Y" and call it "more of an art than science". It is kept as a parameter so its effect can be tested (see vi).
 
 #### vi. Alternatives
 
-Four variants were compared on the 2026-11-23 curve. Each was bootstrapped separately, so every curve reprices the input bonds under its own interpolation. All variants share the linear short end and differ only in how the spline is built.
+Four variants were compared on the 2026-11-23 SOFR curve (Section 1.2). Each was bootstrapped separately, so every curve reprices its input instruments under its own interpolation. All variants share the linear short end and differ only in how the spline is built. Differences are measured over 0–50Y.
 
-| Variant | Spline knots | End conditions | Forward jump at 3Y | Forward at 30Y | Max zero-rate difference vs C |
+| Variant | Spline knots | End conditions | Forward jump at 3Y | Forward at 50Y | Max zero-rate difference vs C |
 |---|---|---|---|---|---|
-| A (course notes) | All knots | SciPy default (not-a-knot) | 0.8 bp | 3.32% | 7.4 bp |
-| B | Knots from 3Y | SciPy default | 11.3 bp | 3.33% | 7.4 bp |
-| **C (used)** | Knots from 3Y | Clamped at 3Y, natural at 30Y | 0.0 bp | 4.64% | — |
-| D | All knots | Natural at both ends | 0.8 bp | 4.64% | 0.07 bp |
+| A (course notes) | All knots | SciPy default (not-a-knot) | 2.0 bp | 2.28% | 0.78 bp (at 45.7Y) |
+| B | Knots from 3Y | SciPy default | 2.3 bp | 2.28% | 0.78 bp (at 45.7Y) |
+| **C (used)** | Knots from 3Y | Clamped at 3Y, natural at 50Y | 0.0 bp | 2.52% | — |
+| D | All knots | Natural at both ends | 2.0 bp | 2.52% | 0.10 bp (at 3.4Y) |
 
-Evidence: `results/interpolation_comparison.csv` and `figures/forward_curve_boundary_conditions.png` (generated by `scripts/compare_interpolation.py` once the bootstrap module is in place).
+Evidence: `results/interpolation_comparison.csv` and `figures/forward_curve_boundary_conditions.png`, generated by `scripts/compare_interpolation.py`.
+
+Variant C is computed with the project's own B-spline code (`hwoas.numerics.bspline`). Variants A, B and D are computed directly with SciPy `CubicSpline` (default not-a-knot ends for A and B, `bc_type="natural"` for D), because they serve only as comparisons and are not used for pricing. All four share the project's linear short end.
 
 Why A, B and D were not chosen:
 
-- **A and B (default ends).** The forward rate falls from about 6% at 20Y to about 3.3% at 30Y. No market data supports this decline; it comes only from the last cubic piece. Long-end zero rates move by up to 7.4 bp, which feeds directly into the 30-year MBS cash flows.
-- **B (no clamping).** The forward rate jumps by 11.3 bp at the 3-year cutoff.
-- **A and D (spline through all knots).** The jump at 3Y is small (0.8 bp) only because the spline happens to see the 2Y knot. It is not guaranteed: with a 2-year cutoff, A jumps by 6.7 bp, while C stays at zero. D gives almost the same curve as C (0.07 bp), but C guarantees continuity by construction and keeps the long end independent of short-dated bills.
+- **A and B (default ends).** At 50Y the forward rate is still falling, to 2.28%, instead of levelling off at 2.52%. No market data beyond 50Y supports the extra decline; it comes only from the last cubic piece. Zero rates differ from C by up to 0.78 bp, at 45.7Y.
+- **B (no clamping).** The forward rate jumps by 2.3 bp at the 3-year cutoff.
+- **A and D (spline through all knots).** The forward still jumps at the cutoff, by 2.0 bp at 3Y, 2.5 bp with a 2Y cutoff and 2.6 bp with a 5Y cutoff, while C stays at zero for every cutoff. D gives almost the same long end as C, but C guarantees continuity by construction and keeps the long end independent of the FOMC-day knots.
+
+**How the short end is computed.** The linear spline through given knots is unique, so the forms below give the same function and differ only in how it is written and evaluated.
+
+| Form | How $s(t)$ is evaluated | Course source | Role |
+|---|---|---|---|
+| **Degree-1 B-spline (used)** | $\sum_i y_i B_{i,1}(t)$, hat functions from Cox–de Boor | Numerical analysis 10/29; FixedIncome2025 notes 5.28 | Production |
+| Newton form of $P_1$ on each interval | Locate the interval, then $y_i + y[x_i, x_{i+1}](t - x_i)$ | Numerical analysis 10/01 | Test benchmark |
+| Lagrange form of $P_1$ on each interval | $y_i \frac{t - x_{i+1}}{x_i - x_{i+1}} + y_{i+1} \frac{t - x_i}{x_{i+1} - x_i}$ | Numerical analysis 10/01 | Not used: same as the Newton form, and its derivative is less direct |
+| `numpy.interp` | Library routine | FixedIncome2025 notes 5.40 | Test benchmark only (was used in production until 2026-12-16) |
+| One polynomial through all short-end knots | Degree-8 Lagrange or Newton polynomial | Numerical analysis 10/01 | Rejected: a different function, oscillates between knots and gives no step forwards |
+
+**How the spline is computed.** With the knots and end conditions fixed, the cubic spline is unique, so the methods below give the same curve and differ only in computation. Unknowns and condition number are for the 15 SOFR knots from 3Y to 50Y; the condition number depends only on the knot positions (`test_spline_lu_without_pivoting_is_safe_on_sofr_knots`).
+
+| Method | Unknowns | System | Condition number | Role |
+|---|---|---|---|---|
+| **B-spline + tridiagonal LU (used)** | 17 B-spline coefficients | Tridiagonal, not symmetric | 46.1 | Production |
+| Second derivatives ("moments") + Thomas algorithm | 14 second derivatives | Tridiagonal, symmetric, diagonally dominant | — | Not used; standard textbook alternative |
+| All piecewise coefficients (FixedIncome2025 notes 5.25) | 56 coefficients | Dense $56 \times 56$ | — | Independent test benchmark |
+| SciPy `CubicSpline` / `make_interp_spline` | — | Banded (SciPy internals) | — | Test benchmark only |
 
 **Relation to the literature and practice.** Hagan and West (2006) survey interpolation methods used in practice. They treat linear interpolation in $TR$ as a stable baseline, and note that cubic splines keep forwards continuous but can bulge on sparse bond curves and are not local. The U.S. Treasury builds its official par yield curve with a monotone convex method (since December 2021). The Federal Reserve's research curve (Gürkaynak, Sack and Wright, 2007) instead fits a smooth Svensson curve that is not required to reprice every bond; that approach suits research, not pricing.
 
-**Which choice matters more.** Two one-factor-at-a-time comparisons, each against method C with a 3Y cutoff and using the same metric: the maximum absolute zero-rate difference over 0–30Y, and the maturity where it occurs.
+**Which choice matters more.** Two one-factor-at-a-time comparisons, each against method C with a 3Y cutoff and using the same metric: the maximum absolute zero-rate difference over 0–50Y, and the maturity where it occurs.
 
 | Change | Held fixed | Max zero-rate change | At maturity |
 |---|---|---|---|
-| End conditions: default → clamped + natural (B vs C) | Cutoff = 3Y | 7.4 bp | 25.5Y |
-| Cutoff: 3Y → 2Y | Clamped + natural | 0.9 bp | 2.3Y |
-| Cutoff: 3Y → 5Y | Clamped + natural | 0.6 bp | 4.2Y |
+| End conditions: default → clamped + natural (B vs C) | Cutoff = 3Y | 0.78 bp | 45.7Y |
+| Cutoff: 3Y → 2Y | Clamped + natural | 0.47 bp | 2.4Y |
+| Cutoff: 3Y → 5Y | Clamped + natural | 0.15 bp | 4.5Y |
 
-The end conditions matter about eight times more than the cutoff, and their effect sits at the long end; the cutoff only changes the curve near itself. Because the two choices act on different parts of the curve, interactions between them should be small, so one-factor-at-a-time testing is sufficient. Sources: `results/interpolation_comparison.csv` and `results/cutoff_sensitivity.csv` (`--cutoffs 2 3 5`). *Provisional: computed with a temporary bootstrap; to be confirmed once `bootstrap.py` is in place.*
+Both choices are small on the SOFR curve, which has 15 knots beyond 3Y; on the 6-knot Treasury curve used earlier the end conditions moved zero rates by 7.4 bp. The end conditions act at the long end and the cutoff only near itself, so interactions between them should be small and one-factor-at-a-time testing is sufficient. Sources: `results/interpolation_comparison.csv` and `results/cutoff_sensitivity.csv` (`--cutoffs 2 3 5`).
 
 #### vii. Assumptions and Limitations
 
-- **Hump in the long-end forward.** The forward curve peaks at about 6.2% near 15–16Y in all four variants. The cause is in the data (the 20Y par yield of 5.33% is above the 30Y yield of 5.29%), but with only six knots beyond 3Y the spline amplifies it, as Hagan and West warn for sparse bond curves.
-- **Locality.** Splines with clamped or natural ends are not local: bumping one knot moves the curve at distant maturities. Key-rate durations (Parts III and IV) may therefore show small sensitivities at unrelated tenors.
-- **Cutoff is a judgment call.** 3 years is not derived from data. Moving the cutoff to 2Y or 5Y changes zero rates by at most 0.9 bp, and only near the cutoff (see vi; provisional). Its effect on forward rates, which the Hull-White drift depends on, is still to be checked.
-- **Knots are not FOMC dates.** The short-end steps occur at the Treasury tenors, not at actual meeting dates, so they only approximate the expected policy path.
-- **Rates within the first month are held constant.** Before the first knot (1M) the zero rate, and hence the forward rate, is held at the 1M level (4.16% on 2026-11-23). This sets the starting short rate of the Hull-White tree and PDE. It assumes no change in the expected policy rate within the first month; the overnight rate is not used as a knot because it sits on a different curve from Treasury bills. Neither product has cash flows in the first month, so the effect on prices is negligible.
+- **Hump in the long-end forward.** The forward curve peaks at 5.02% near 14Y and falls to 2.52% at 50Y, in all four variants. The cause is in the data: swap rates rise to 4.72% at 20Y and then fall to 4.37% at 50Y. A smooth curve through these quotes must have forwards well below the swap rates at the far end; this is the market's long-end shape, not a spline artifact.
+- **Locality.** Splines with clamped or natural ends are not local: bumping one knot moves the curve at distant maturities. The B-spline basis functions are local, but the coefficients come from a linear solve that involves every knot, so the interpolant is still global. Key-rate durations (Parts III and IV) may therefore show small sensitivities at unrelated tenors.
+- **Cutoff is a judgment call.** 3 years is not derived from data. Moving the cutoff to 2Y or 5Y changes zero rates by at most 0.47 bp, and only near the cutoff (see vi). Its effect on forward rates, which the Hull-White drift depends on, is still to be checked.
+- **Rate before the first knot.** Before the first knot (12/10/2026, the day the December FOMC decision takes effect) the forward rate is constant at the latest SOFR fixing, 3.974% continuous (Section 1.2). This sets the starting short rate of the Hull-White tree and PDE. Neither product has cash flows before 12/10/2026, so the effect on prices is negligible.
+- **No pivoting.** The tridiagonal LU solve does not pivot. On the 3Y–50Y SOFR knots every pivot is at least 0.90 times the largest entry of its row and the system is well conditioned (condition number 46.1), checked by `test_spline_lu_without_pivoting_is_safe_on_sofr_knots`; the same check on the Treasury 3–30Y knots gives 0.81 and 24.0 (`test_lu_without_pivoting_is_safe`). Both checks cover the 3Y cutoff only; a 2Y or 5Y cutoff changes the knot set and needs the same check. The dense LU of the bootstrap (Section 1.2) does pivot.
 - **Possible extension.** A monotone convex interpolation (the Treasury's own method) as a benchmark, to measure how much of the long-end hump comes from the spline.
 
 #### viii. Testing
 
-`tests/test_interpolation.py` (21 tests) checks:
+`tests/test_interpolation.py` (23 tests) checks:
 
 | Property | Test |
 |---|---|
 | Curve passes through every knot | `test_passes_through_knots` |
 | Linear between short-end knots | `test_linear_between_short_end_knots` |
 | Piecewise-constant forwards at the short end | `test_short_end_forward_is_piecewise_constant` |
+| Short end equals `numpy.interp` (benchmark) | `test_short_end_matches_np_interp` |
+| Short-end forward at a knot equals the slope of the segment on its right | `test_short_end_forward_right_continuous_at_knots` |
 | No forward jump at the cutoff | `test_forward_continuous_at_cutoff` |
 | Forward flat at the last knot | `test_forward_flat_at_last_knot` |
 | $\int_0^T f(0,u)\,du = TR(0,T)$, inside and outside the knots | `test_forward_integrates_to_tr` |
@@ -162,7 +374,28 @@ The end conditions matter about eight times more than the cutoff, and their effe
 | Linear everywhere when no cutoff is given | `test_no_cutoff_means_linear_everywhere` |
 | Invalid inputs are rejected | `test_bad_inputs_raise` |
 
-The test knots use the project's 14 Treasury tenors with simple synthetic rates: these tests check mathematical properties, not the market curve. Curve-level tests on the 2026-11-23 data (repricing of all 14 bonds, positive forwards, locality under a 1 bp bump of each input) belong to the bootstrap tests.
+`tests/test_bspline.py` (24 tests) checks both degrees, using $T \times$ Treasury par yield from 2026-11-23 as function values: the cubic spline on the 3–30Y tenors and the linear spline on the 1M–3Y tenors. These tests check the spline code, not the SOFR curve.
+
+| Property | Benchmark | Test |
+|---|---|---|
+| Knot vector and coefficients | SciPy `make_interp_spline` | `test_knots_and_coefficients_match_scipy` |
+| Basis functions and their first and second derivatives | SciPy `BSpline` | `test_basis_matches_scipy` |
+| Basis sums to 1 and is non-negative | — | `test_basis_partition_of_unity_and_nonnegative` |
+| Spline value, first and second derivative | SciPy `CubicSpline` | `test_matches_scipy_cubic_spline` |
+| Spline value | Dense $4n \times 4n$ solve (notes 5.25) | `test_matches_direct_piecewise_cubic_solve` |
+| Passes through the data; end conditions hold | — | `test_interpolates_and_meets_end_conditions` |
+| LU without pivoting is safe: system tridiagonal, every pivot > 0.5 of its row's largest entry, condition number < 100 | `numpy.linalg.cond` (diagnostic) | `test_lu_without_pivoting_is_safe` |
+| Undefined outside the data range; two-point case; invalid inputs | SciPy `CubicSpline` (two points) | `test_nan_outside_range`, `test_two_points`, `test_bad_inputs_raise` |
+| Degree 1: knot vector, $c_i = y_i$ | — | `test_linear_knots_and_coefficients` |
+| Degree 1: hat functions, $B_{i,1}(x_j) = \delta_{ij}$, sum to 1, non-negative | — | `test_linear_basis_is_hat_functions` |
+| Degree 1: value | `numpy.interp` | `test_linear_matches_np_interp` |
+| Degree 1: value and first derivative | Newton form of $P_1$ on each interval (notes 10/01) | `test_linear_matches_newton_form` |
+| Degree 1: derivative is a right-continuous step function; second derivative is zero | — | `test_linear_derivative_is_right_continuous_step` |
+| Degree and end-slope arguments checked | — | `test_degree_arguments_checked` |
+
+All benchmark comparisons agree to $10^{-12}$ or better. `tests/test_linalg.py` has 5 tests of the tridiagonal solver against `numpy.linalg.solve` (the $(-1, 2, -1)$ finite-difference matrix, a random non-symmetric system, a single equation, a zero pivot, mismatched lengths) and 5 tests of the dense LU with pivoting used by the bootstrap (Section 1.2 viii).
+
+The test knots in `tests/test_interpolation.py` use 14 Treasury tenors with simple synthetic rates: these tests check mathematical properties, not the market curve. Curve-level tests on the 2026-11-23 SOFR data (repricing of every instrument, positive forwards, no jump at 3Y, sensitivity to each quote) are in `tests/test_bootstrap.py` (Section 1.2 viii).
 
 ---
 
@@ -184,11 +417,22 @@ The test knots use the project's 14 Treasury tenors with simple synthetic rates:
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-17 | 1.1, 1.3 | Section 1.1 now describes the SOFR data. Section 1.3 numbers recomputed on the SOFR curve (25 knots, 50Y end), replacing the provisional Treasury figures; comparisons now run to 50Y instead of 30Y; spline LU check added for the SOFR knots. The "knots are not FOMC dates" limitation is removed | Main curve is now SOFR (Section 1.2). Variant C still chosen: no jump at 3Y, flat forward at 50Y |
+| 2026-12-17 | 1.2 Bootstrap | Main curve switched from Treasury par yields to the SOFR OIS curve (Bloomberg S490: SOFR fixings, 4 SR3 futures, OIS 1Y–50Y). Short-end knots on FOMC effective days; first segment fixed at the latest SOFR; equal-step assumption for the Mar27 and Jun27 contracts (notes Ch. 12). All equations solved together by Newton's method with an analytic Jacobian and LU with partial pivoting. The 11M swap is dropped | SOFR matches the swaption volatilities and Bloomberg's OAS benchmark. FOMC knots follow the notes and avoid a 20 bp spurious forward spike. 11M dropped because the October 2027 FOMC meeting takes no rate decision, leaving one forward segment (9/16–11/18/2027) for two quotes (Section 1.2 ii, vi) |
+| 2026-12-16 | 1.3 Interpolation | Short end is computed as a degree-1 B-spline (Cox–de Boor hat functions, $c_i = TR_i$), replacing `numpy.interp` and the hand-coded slope lookup; `numpy.interp` and the Newton form of $P_1$ kept as test benchmarks. The curve is unchanged (max difference $2.8 \times 10^{-17}$) | One construction for the whole curve; implement the core numerics in the project (Section 1.3 v, vi) |
+| 2026-12-15 | 1.3 Interpolation | Spline is computed as a cubic B-spline (Cox–de Boor basis) with coefficients from a project-written tridiagonal LU solve, replacing SciPy `CubicSpline`; SciPy kept only as a test benchmark. The curve is unchanged | Use the construction taught in the course and implement the core numerics in the project (Section 1.3 v, vi) |
 | 2026-12-14 | 1.3 Interpolation | Replaced the planned log-linear interpolation on discount factors with linear-plus-cubic-spline interpolation on $TR$; added clamped and natural spline ends; made the cutoff a parameter in `config.yaml` | Follow the course notes' scheme; remove the forward jump at the cutoff and the forward decline at 30Y (Section 1.3 vi) |
 
 ## References
 
 - FixedIncome2025 course notes, Ch. 5 "Curve Interpolation". https://fixedincome2025.readthedocs.io
+- Numerical analysis course lecture notes: LU and Cholesky decomposition (09/17); interpolating polynomials, Lagrange and Newton forms (10/01); finite-difference methods and solving $Ax = b$ (Lecture 10); B-splines (10/29).
+- de Boor, C. (1978). *A Practical Guide to Splines*. Springer. (B-spline derivative formula.)
+- FixedIncome2025 course notes, Ch. 6 "Delta Ladder" and Ch. 12 "SOFR Yield Curve Construction". https://fixedincome2025.readthedocs.io
+- Board of Governors of the Federal Reserve System (2026). Federal Reserve announces revised tentative schedule of FOMC meetings in 2027. Press release, 12 November 2026. https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm
+- Andersen, L. and Piterbarg, V. (2010). *Interest Rate Modeling*, Vol. I. Atlantic Financial Press.
+- Golub, G. and Van Loan, C. (2013). *Matrix Computations*, 4th ed. Johns Hopkins University Press.
+- Keogh, K. (2024). Bootstrapping a SOFR Curve. Blog post, 31 December 2024. https://keogh.dev/posts/bootstrapping-a-sofr-curve/
 - Hagan, P. and West, G. (2006). Interpolation Methods for Curve Construction. *Applied Mathematical Finance*, 13(2), 89–129.
 - Andersen, L. (2007). Discount Curve Construction with Tension Splines. *Review of Derivatives Research*, 10(3), 227–267.
 - Gürkaynak, R., Sack, B. and Wright, J. (2007). The U.S. Treasury Yield Curve: 1961 to the Present. *Journal of Monetary Economics*, 54(8), 2291–2304.

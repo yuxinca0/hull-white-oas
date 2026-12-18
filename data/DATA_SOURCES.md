@@ -12,9 +12,59 @@ All market data are as of the trade date set in `config.yaml` (currently 2026-11
 | File | `data/raw/treasury/daily-treasury-rates-<year>.csv`, one file per calendar year |
 | Tenors | 1M, 1.5M, 2M, 3M, 4M, 6M, 1Y, 2Y, 3Y, 5Y, 7Y, 10Y, 20Y, 30Y |
 | Units | Percent, bond-equivalent (semiannual) par yields |
-| Used for | Part I yield curve; history up to T for volatility estimates |
+| Used for | Appendix only: Treasury curve as an optional comparison (the Part I main curve is SOFR, below); history up to T for volatility estimates |
 
 To use another year, download that year's CSV from treasury.gov and save it with the name above.
+
+## Bloomberg: SOFR discount curve (licensed, included)
+
+Inputs for the Part I main curve (USD SOFR, Bloomberg curve 490 "S490"), all as of the close of 2026-11-23.
+Files are in `data/raw/bloomberg/` and are committed to the repository. The CSV files were typed in by hand from screenshots in the `.docx`, and each one says which screenshot it came from.
+
+| File | Contents | Origin |
+|---|---|---|
+| `s490_members_futures_ois_2026-11-23.xlsx` | Curve members, **version B**: 4 SR3 futures (U26, Z26, H27, M27) + SOFR OIS 11M, 1Y, 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y (23 rows). Columns: Term, Unit, Ticker, Bid, Ask, …, Rate Type, Daycount, Freq | ICVS export; original name `USD_SOFRvs.__Fixed_Rate_S490.xlsx` |
+| `s490_members_ois_default_2026-11-23.xlsx` | Curve members, **version A** (Bloomberg default): SOFR OIS only, 1W–50Y (32 rows), same columns | ICVS export; original name `490default.xlsx` |
+| `bloomberg_sofr_screenshots_2026-11-23.docx` | 18 screenshots: HP SOFRRATE, HP SR3 settlements, SWDF settings, ICVS stripped curves and forward analysis, SWPM 1Y swap (main, details, curves, cash flows) | Original name `Bloomberg_SOFR_Data_2.docx` |
+| `sofr_fixings_2026-09-16_2026-11-20.csv` | 46 published SOFR fixings (`sofr_pct`) and the calendar days each one is applied for (`day_weight`; 68 days in total, 9/16 to 11/23) | Screenshots 1–2 (HP SOFRRATE Index) |
+| `sr3_settlements_2026-11-23.csv` | Settlement and bid price of SFRU6, SFRZ6, SFRH7, SFRM7, SFRU7, with the 3-month reference period of each | Screenshots 3–7 (HP, `<ticker> COMB Comdty`) |
+| `icvs_s490_stripped_futures_ois_2026-11-23.csv` | Bloomberg's stripped curve for version B: node date, market rate, zero rate, discount factor (23 nodes) | Screenshot 9 (ICVS, Stripped Curve) |
+| `icvs_s490_stripped_ois_default_2026-11-23.csv` | Bloomberg's stripped curve for version A (32 nodes) | Screenshot 18 (ICVS); tenor labels from screenshot 15 (SWPM Curves) |
+| `swpm_1y_cashflows_2026-11-23.csv` | Cash-flow tables of a 1Y receive-fixed SOFR OIS (10MM, coupon 4.68899%): pay dates, accrual dates, days, discount factors | Screenshots 16–17 (SWPM Cashflow); par coupon 4.553700 from screenshot 12 |
+
+Not used: screenshot 10 (6M forwards, only partly visible) and screenshot 11 (SWPM valued on 12/17/2026, after the trade date). Screenshot 3 also shows the U26 final settlement of 96.0607 on 12/16/2026. That price is after the trade date, so it is not used either: U26 is priced at its 11/23 settlement of 96.0650.
+
+**How to read these files**
+
+- *Units:* rates are in percent, as shown on screen. Futures are prices (rate = 100 − price).
+- *Which side:* the curve is built from mid quotes (SWDF: Pay = Mid / Receive = Mid; ICVS Curve Side = Mid). The ICVS market rate equals (Bid + Ask) / 2 from the `.xlsx` to within the screen's rounding (largest difference 4.9e-6 %).
+- *The U26 row in version B:* the rate 3.98829% in the `.xlsx` is not 100 − 96.0650 = 3.935%. It is the simple ACT/360 forward from 11/23 to 12/16 that remains after the realized SOFR. To reproduce it, compound the 46 fixings (product 1.0073799, 68 days), then solve (1 + 3.935% · 91/360) = product · (1 + f · 23/360). This gives f = 3.98831% and P(12/16) = 0.9974584.
+- *Convexity adjustment:* the other three futures rates in version B are 100 − settlement plus an adjustment of Z26 −0.047 bp, H27 −0.181 bp and M27 −0.390 bp.
+- *Zero rates:* continuously compounded, ACT/365, measured from 11/23/2026. exp(−z·t) gives the listed discount factor to within 8e-7, which is the screen's rounding.
+- *Interpolation:* Step Forward (Cont), i.e. piecewise-constant instantaneous forwards. Node dates are the end of each future's reference period and the accrual end date (not the pay date) of each swap.
+- *Two versions:* versions A and B quote the same rates from 11M to 50Y. Their discount factors on the shared nodes differ by at most 4e-6 (e.g. 11M: 0.959438 vs 0.959441).
+- *SOFR holidays:* no fixing is published on 10/12 (Columbus Day) or 11/11 (Veterans Day). The fixing of the business day before covers those days.
+
+**SOFR OIS conventions** (SWPM, 1Y example)
+
+| Item | Value |
+|---|---|
+| Trade / settle | 11/23/2026; effective date T+2 = 11/25/2026, not adjusted |
+| Fixed leg | Annual, ACT/360, Money Mkt basis |
+| Floating leg | SOFRRATE compounded daily in arrears, annual, ACT/360; lookback 0, rate cut-off 1; reset business day: no adjustment; spread excluded from compounding |
+| Date adjustment | Modified Following on accrual and pay dates; roll backward from maturity |
+| Calendars | Accrual FD; fixing GT |
+| Payment delay | 2 business days (accrual ends 11/26/2027, payment on 11/30/2027) |
+| Check values | 1Y par rate 4.553700%; P(11/25/2026) = 0.999782, P(11/30/2027) = 0.955066, P(11/29/2028) = 0.913033 |
+
+## Federal Reserve: FOMC meeting calendar (public, included)
+
+| Item | Detail |
+|---|---|
+| File | `data/raw/fed/fomc_decisions.csv` |
+| Contents | Decision date (second day of each meeting), meeting, whether a policy decision is announced, source URL |
+| Source | federalreserve.gov meeting calendar; revised 2027 schedule, press release of 2026-11-12 (the October 26–27, 2027 meeting announces no policy decision; the December 2027 meeting moved to November 16–17) |
+| Used for | Short-end knots of the SOFR curve: a decision on day d takes effect on day d + 1 |
 
 ## Bloomberg (licensed, not included)
 
@@ -45,7 +95,7 @@ Selected securities are fixed before any OAS is computed. File names and field l
 
 **Market data**
 
-- SOFR swap curve: ICVS curve 490 (USD SOFR), as of T
+- SOFR swap curve: ICVS curve 490 (USD SOFR), as of T. See "Bloomberg: SOFR discount curve" above
 - Swaption volatilities: VCUB, USD SOFR, normal, ATM, as of T
 - Pool factor history: MTG_HIST_FACT for the three pools, from issue to T
 

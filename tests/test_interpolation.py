@@ -37,6 +37,18 @@ def test_short_end_forward_is_piecewise_constant(interp):
     assert np.allclose(interp.forward(t), slope, atol=1e-14)
 
 
+def test_short_end_matches_np_interp(interp):
+    t = np.linspace(T[0], 3.0, 301)
+    assert np.allclose(interp.tr(t), np.interp(t, T, TR), rtol=0, atol=1e-15)
+
+
+def test_short_end_forward_right_continuous_at_knots(interp):
+    short = T[T < 3.0]
+    nxt = T[1 : len(short) + 1]
+    slopes_right = (np.interp(nxt, T, TR) - np.interp(short, T, TR)) / (nxt - short)
+    assert np.allclose(interp.forward(short), slopes_right, rtol=0, atol=1e-13)
+
+
 def test_forward_continuous_at_cutoff(interp):
     eps = 1e-9
     jump = interp.forward(3.0 + eps) - interp.forward(3.0 - eps)

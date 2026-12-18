@@ -5,7 +5,9 @@
     C  knots from cutoff, clamped + natural   (used)
     D  all knots, natural at both ends
 
-Each variant runs its own bootstrap, so every curve reprices all 14 input bonds.
+Inputs: the formal SOFR curve (futures + OIS, FOMC knots; hwoas.curve.sofr_curve.formal_inputs).
+Each variant runs its own bootstrap, so every curve reprices all its input instruments.
+Cutoffs are given in years and mapped to the swap knot of that tenor (3 -> the 3Y knot).
 
 Outputs: results/interpolation_comparison.csv
          figures/forward_curve_boundary_conditions.png (C against B)
@@ -21,6 +23,7 @@ from scipy.interpolate import CubicSpline
 
 from hwoas.config import load_config
 from hwoas.curve.bootstrap import bootstrap
+from hwoas.curve.sofr_curve import CurveInputs, formal_inputs
 from hwoas.curve.interpolation import TRInterpolator
 from hwoas.plotting import BENCHMARK, COLORS, KNOT, MODEL, NOTE, figure, save
 
@@ -59,7 +62,8 @@ VARIANTS = {
 
 
 def summarize(curves: dict[str, TRInterpolator], cutoff: float) -> pd.DataFrame:
-    grid = np.linspace(0.01, 30.0, 6000)
+    T_end = float(curves["C"].T[-1])           # last knot (50Y swap)
+    grid = np.linspace(0.01, T_end, 10000)
     zero_c = curves["C"].tr(grid) / grid
     rows = []
     for key, curve in curves.items():
@@ -70,7 +74,7 @@ def summarize(curves: dict[str, TRInterpolator], cutoff: float) -> pd.DataFrame:
                 "variant": key,
                 "description": VARIANTS[key][1],
                 "forward_jump_at_cutoff_bp": 1e4 * float(curve.forward(cutoff) - curve.forward(cutoff - 1e-9)),
-                "forward_at_30y_pct": 100 * float(curve.forward(30.0)),
+                "forward_at_last_knot_pct": 100 * float(curve.forward(T_end)),
                 "forward_min_beyond_cutoff_pct": 100 * float(f[grid > cutoff].min()),
                 "forward_max_beyond_cutoff_pct": 100 * float(f[grid > cutoff].max()),
                 "max_zero_rate_diff_vs_C_bp": float(diff.max()),
@@ -80,10 +84,22 @@ def summarize(curves: dict[str, TRInterpolator], cutoff: float) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def cutoff_sensitivity(par: pd.DataFrame, cutoffs: list[float], base: float) -> pd.DataFrame:
-    T, y = par["tenor_years"].to_numpy(), par["par_yield"].to_numpy()
-    grid = np.linspace(0.01, 30.0, 6000)
-    zero = {c: bootstrap(T, y, interpolator=TRInterpolator, cutoff=c).tr(grid) / grid for c in sorted({*cutoffs, base})}
+def cutoff_knot(inputs: CurveInputs, years: float) -> float:
+    """Knot time of the swap whose tenor is `years` (e.g. 3 -> the 3Y knot at t = 3.011)."""
+    label = f"{years:g}Y"
+    if label not in inputs.knot_labels:
+        raise ValueError(f"no {label} knot; cutoffs must be swap tenors")
+    return float(inputs.knots[inputs.knot_labels.index(label)])
+
+
+def build(inputs: CurveInputs, cls, cutoff_years: float) -> TRInterpolator:
+    return bootstrap(inputs.instruments, inputs.knots, inputs.constraints, interpolator=cls,
+                     cutoff=cutoff_knot(inputs, cutoff_years)).curve
+
+
+def cutoff_sensitivity(inputs: CurveInputs, cutoffs: list[float], base: float) -> pd.DataFrame:
+    grid = np.linspace(0.01, float(inputs.knots[-1]), 10000)
+    zero = {c: build(inputs, TRInterpolator, c).tr(grid) / grid for c in sorted({*cutoffs, base})}
     rows = []
     for c in sorted(zero):
         diff = 1e4 * np.abs(zero[c] - zero[base])
@@ -98,6 +114,7 @@ def cutoff_sensitivity(par: pd.DataFrame, cutoffs: list[float], base: float) -> 
 def plot(curves: dict[str, TRInterpolator], cutoff: float, trade_date: str, out_png: Path) -> None:
     used, alt = curves["C"], curves["B"]
     T_end = float(used.T[-1])
+    end_label = round(T_end)   # last knot: the 50Y swap (t = 50.04)
 
     def zero(c, t):
         return 100 * c.tr(t) / t
@@ -113,16 +130,16 @@ def plot(curves: dict[str, TRInterpolator], cutoff: float, trade_date: str, out_
         def draw(ax, fn, lo, hi, vline, ylabel, title):
             t = np.linspace(lo, hi, 3000)
             ax.plot(t, fn(alt, t), **BENCHMARK, label="Default spline ends")
-            ax.plot(t, fn(used, t), **MODEL, label=f"Clamped at {cutoff:g}Y, natural at {T_end:g}Y (used)")
+            ax.plot(t, fn(used, t), **MODEL, label=f"Clamped at {round(cutoff)}Y, natural at {end_label}Y (used)")
             ax.axvline(vline, ls=":", c=COLORS["guide"], lw=0.8)
             ax.set(xlabel="Maturity T (years)", ylabel=ylabel)
             ax.set_title(title)
 
-        draw(ax_a, zero, 0.005, T_end, cutoff, "R(0,T) (%)", f"(a) Zero curve, Treasury par yields as of {trade_date}")
+        draw(ax_a, zero, 0.005, T_end, cutoff, "R(0,T) (%)", f"(a) Zero curve, SOFR futures + OIS as of {trade_date}")
         draw(ax_b, fwd, 0.005, T_end, cutoff, "f(0,T) (%)", "(b) Instantaneous forward curve f(0,T) = d[T·R(0,T)]/dT")
         draw(ax_c, fwd, cutoff - 1.5, cutoff + 1.5, cutoff, "f(0,T) (%)",
-             f"(c) {cutoff:g}Y cutoff: clamped end removes the jump")
-        draw(ax_d, fwd, T_end - 12, T_end, T_end, "", f"(d) {T_end:g}Y end: natural end keeps the forward flat")
+             f"(c) {round(cutoff)}Y cutoff: clamped end removes the jump")
+        draw(ax_d, fwd, T_end - 12, T_end, T_end, "", f"(d) {end_label}Y end: natural end keeps the forward flat")
 
         # (a), (b): shade the linear and spline regions
         for ax in (ax_a, ax_b):
@@ -133,10 +150,10 @@ def plot(curves: dict[str, TRInterpolator], cutoff: float, trade_date: str, out_
         ax_a.plot(used.T, 100 * used.TR / used.T, **KNOT, label="Bootstrapped knots")
         ax_a.set_xlim(0, T_end + 0.5)
         ax_a.legend(loc="lower right")
-        ax_a.annotate(f"0–{cutoff:g}Y: linear in T·R", xy=(1.6, zero(used, 1.6)),
+        ax_a.annotate(f"0–{round(cutoff)}Y: linear in T·R", xy=(1.6, zero(used, 1.6)),
                       xytext=(0.13, 0.12), textcoords="axes fraction", **NOTE)
-        ax_a.annotate(f"{cutoff:g}–{T_end:g}Y: cubic spline in T·R", xy=(13.5, zero(used, 13.5)),
-                      xytext=(0.21, 0.86), textcoords="axes fraction", **NOTE)
+        ax_a.annotate(f"{round(cutoff)}–{end_label}Y: cubic spline in T·R", xy=(32.0, zero(used, 32.0)),
+                      xytext=(0.66, 0.9), textcoords="axes fraction", **NOTE)
 
         # (b) why the short end is stepped
         ax_b.set_xlim(0, T_end + 0.5)
@@ -180,11 +197,11 @@ def main() -> None:
     cfg = load_config(args.config)
     tag = cfg["trade_date"].strftime("%Y-%m-%d")
     cutoff = args.cutoff if args.cutoff is not None else float(cfg["curve"]["cutoff_years"])
-    par = pd.read_csv(ROOT / cfg["paths"]["output_dir"] / f"par_yields_{tag}.csv")
+    inputs = formal_inputs()
 
     if args.cutoffs:
         base = float(cfg["curve"]["cutoff_years"])
-        table = cutoff_sensitivity(par, args.cutoffs, base)
+        table = cutoff_sensitivity(inputs, args.cutoffs, base)
         out_csv = ROOT / "results" / "cutoff_sensitivity.csv"
         out_csv.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(out_csv, index=False, float_format="%.4f")
@@ -193,10 +210,8 @@ def main() -> None:
         print(f"Saved {out_csv.relative_to(ROOT)}")
         return
 
-    curves = {
-        key: bootstrap(par["tenor_years"].to_numpy(), par["par_yield"].to_numpy(), interpolator=cls, cutoff=cutoff)
-        for key, (cls, _) in VARIANTS.items()
-    }
+    curves = {key: build(inputs, cls, cutoff) for key, (cls, _) in VARIANTS.items()}
+    cutoff = cutoff_knot(inputs, cutoff)
 
     table = summarize(curves, cutoff)
     out_csv = ROOT / "results" / "interpolation_comparison.csv"
@@ -204,7 +219,7 @@ def main() -> None:
     table.to_csv(out_csv, index=False, float_format="%.4f")
     plot(curves, cutoff, tag, ROOT / "figures" / "forward_curve_boundary_conditions.png")
 
-    print(f"Trade date {tag}, cutoff {cutoff:g}Y")
+    print(f"Trade date {tag}, cutoff {round(cutoff)}Y")
     print(table.drop(columns="description").to_string(index=False, float_format=lambda x: f"{x:.2f}"))
     print(f"Saved {out_csv.relative_to(ROOT)} and figures/forward_curve_boundary_conditions.png")
 

@@ -1,0 +1,16 @@
+field,value,source
+name,FHLB 5 09/28/29,DES (screenshot 28)
+cusip,3130BCAL7,DES
+coupon_pct,5.0,DES
+coupon_frequency,2,DES (S/A)
+day_count,30/360,DES
+interest_accrual_date,2026-09-28,DES
+first_coupon_date,2027-03-28,DES
+maturity,2029-09-28,DES
+call_type,discrete quarterly at 100; minimum 5 business days notice,DES Schedules (screenshot 29)
+call_dates,2027-09-28;2027-12-28;2028-03-28;2028-06-28;2028-09-28;2028-12-28;2029-03-28;2029-06-28,DES Schedules
+amount_outstanding_usd_mm,106.5,DES
+bval_bid_2026-11-23,99.273,HP (screenshot 30)
+bval_ask_2026-11-23,99.488,HP (screenshot 30)
+bval_mid_2026-11-23_hp,99.3805,(bid + ask) / 2
+bval_mid_2026-11-23_srch,99.356,SRCH (project plan document)
