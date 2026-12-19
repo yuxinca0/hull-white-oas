@@ -35,12 +35,13 @@ Option-adjusted valuation of FHLB callable bonds and a Fannie Mae 30-year UMBS p
 
 ## Data
 
-Market data from Bloomberg and Fannie Mae PoolTalk are licensed and not included. `data/DATA_SOURCES.md` lists every security, field and date used, so anyone with access can rebuild the inputs. Treasury yields are public and included.
+The Bloomberg data used for the callable bond paper are included in `data/raw/bloomberg/`, together with the screenshots they were transcribed from; they remain subject to Bloomberg's terms of use. Fannie Mae PoolTalk data are not included. `data/DATA_SOURCES.md` lists every security, field and date used. Treasury yields are public and included.
 
 | Source | Data | In this repository |
 |---|---|---|
 | U.S. Treasury (treasury.gov) | Daily Treasury Par Yield Curve Rates | Yes: `data/raw/treasury/daily-treasury-rates-<year>.csv`, one file per year |
-| Bloomberg | Bond and TBA prices, OAS settings, SOFR swap curve, swaption volatilities, pool factor history | No: place files in `data/raw/bloomberg/` |
+| Bloomberg | SOFR curve members and fixings, SOFR futures settlements, swaption volatilities (VCUB), FHLB bond terms and BVAL prices | Yes: `data/raw/bloomberg/` |
+| Bloomberg | TBA prices, OAS settings, pool factor history (MBS part) | No: place files in `data/raw/bloomberg/` |
 | Fannie Mae PoolTalk | Pool characteristics, loan-level and servicer data | No: place files in `data/raw/pooltalk/` |
 
 All inputs are as of the T-date close (2026-11-23). Data published after T are excluded from estimation and used only for out-of-sample checks.
