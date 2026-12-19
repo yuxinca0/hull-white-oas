@@ -2,6 +2,35 @@
 
 [![tests](https://github.com/yuxinca0/hull-white-oas/actions/workflows/tests.yml/badge.svg)](https://github.com/yuxinca0/hull-white-oas/actions/workflows/tests.yml)
 
+## Callable bond paper (tag `v1.0-callable-bond`)
+
+Tag `v1.0-callable-bond` holds the code, data and results for the paper *Pricing a Callable Agency Bond under Hull-White: Option-Adjusted Spread, Hedging and Relative Value*. It covers one bond, FHLB 5 09/28/29 (CUSIP 3130BCAL7), on the trade date 2026-11-23:
+
+- SOFR discount curve from 4 SOFR futures and 18 SOFR OIS quotes (Newton's method, LU with partial pivoting, linear and cubic B-splines)
+- One-factor Hull-White model with $a = 0.03$, $\sigma$ fitted to the 8 co-terminal swaptions (Jamshidian's formula, Gauss-Newton)
+- Crank-Nicolson finite-difference pricer (tridiagonal LU, Rannacher steps, cell averaging) and OAS by Brent's method
+- Z-spread and option cost, effective vs yield-to-worst duration, comparison with three FHLB peers, OAS valuation uncertainty
+
+Main result: OAS 23.2 bp at the BVAL mid price (16.8 to 29.6 bp ask to bid), Z-spread 69.3 bp, effective duration 1.67 years.
+
+At this tag the discount curve is the SOFR curve, not the Treasury curve described below, and the agency MBS, tree and Monte Carlo parts are not yet implemented.
+
+To reproduce the paper's results:
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest                        # 133 tests
+python scripts/run_callable.py          # curve, calibration, PDE convergence, OAS, risk
+python scripts/oas_error_budget.py      # valuation uncertainty
+python scripts/peer_oas.py              # peer comparison
+python scripts/duration_comparison.py   # effective vs yield-to-worst duration
+python scripts/make_figures.py          # figures
+```
+
+Outputs are written to `results/` and `figures/`. Design choices, alternatives and test evidence are documented in `docs/methodology.md`.
+
+## Full project (in progress)
+
 Option-adjusted valuation of FHLB callable bonds and a Fannie Mae 30-year UMBS pool under a one-factor Hull-White model, priced off a Treasury curve built as of the trade date **T = 2026-11-23**.
 
 ## Data
