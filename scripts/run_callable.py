@@ -1,6 +1,6 @@
 """Part II and III results for FHLB 5 09/28/29 on 2026-11-23.
 
-Outputs (results/): hw_calibration.csv, oas_deep_dive.csv, pde_convergence.csv,
+Outputs (results/): hw_calibration.csv, oas_deep_dive.csv (OAS, Z-spread, option cost), pde_convergence.csv,
 oas_sensitivity.csv, price_vs_shift.csv; figures/: calibration_fit.png,
 pde_convergence.png, price_vs_shift.png.
 """
@@ -19,7 +19,7 @@ from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
 from hwoas.plotting import BENCHMARK, COLORS, KNOT, MODEL, figure, save
 from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive
-from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas
+from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
 from hwoas.pricing.pde import Event, Grid, cashflow, solve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +63,8 @@ def main():
         r = solve_oas(hw, bond, px[key])
         rows.append({"price_source": label, "clean_price": r.clean_price, "dirty_price": r.callable_price_at_oas,
                      "oas_bp": r.oas_bp, "bullet_dirty_at_oas": r.bullet_price_at_oas, "call_option_value": r.option_value})
+        z = solve_z_spread(hw, bond, px[key])
+        rows[-1].update({"z_spread_bp": z, "option_cost_bp": z - r.oas_bp})
     oas = pd.DataFrame(rows)
     oas.to_csv(RES / "oas_deep_dive.csv", index=False, float_format="%.4f")
     print(oas.to_string(index=False, float_format=lambda v: f"{v:.3f}"))

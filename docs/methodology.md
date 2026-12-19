@@ -405,7 +405,189 @@ The test knots in `tests/test_interpolation.py` use 14 Treasury tenors with simp
 
 ## Part III. Callable Bond Pricing
 
-*To be written.*
+*Sections on the PDE and its diagnostics to be written.*
+
+### OAS root finding
+
+#### i. Purpose
+
+Find the spread $s$ (the OAS) at which the model dirty price of the callable bond equals the market dirty price: solve $g(s) = P(s) - P_{\text{mkt}} = 0$.
+
+#### ii. Overview
+
+Brent's method on the bracket $s \in [-200, 500]$ bp. Each evaluation of $g$ is one Crank–Nicolson PDE solve. Brent's method keeps a bracket with a sign change, tries inverse quadratic interpolation (or the secant step when only two points are distinct), and falls back to bisection whenever the trial step is not small enough.
+
+#### iii. Data
+
+The market dirty price is BVAL mid 99.3805 plus accrued interest, 100.1583 per 100 face (Bloomberg, 2026-11-23). The curve and $\sigma$ come from Parts I and II.
+
+#### iv. Specification
+
+- `hwoas.numerics.roots.brent(f, lo, hi, xtol=1e-12, max_iter=100)`; raises `ValueError` if $f(lo)$ and $f(hi)$ have the same sign.
+- Stopping rule: the bracket half-width falls below $(x_{tol} + 4\varepsilon_{\text{mach}}|s|)/2$, so $|s - s^*| \le x_{tol} + 4\varepsilon_{\text{mach}}|s|$.
+- `solve_oas` uses $x_{tol} = 10^{-12}$ in $s$ (decimal), i.e. $10^{-8}$ bp. `scripts/oas_error_budget.py` uses the same tolerance on a $\pm 2$ bp bracket around the production OAS.
+
+#### v. Rationale
+
+- **Not in the lecture notes.** The numerical analysis notes do not cover root finding (1-0903 and 2-0910 cover random number generation and simulation). The FixedIncome notes state the OAS equation but do not name a method.
+- **Industry standard.** QuantLib's `CallableBond::OAS` uses its `Brent` solver; SciPy's documentation describes `brentq` as generally the best of its scalar root finders.
+- **Guaranteed convergence.** The bracket always holds a sign change, so the method cannot diverge; $P(s)$ is monotone and continuous in $s$, so the root in the bracket is unique.
+- **No derivative.** $\partial P/\partial s$ would cost an extra PDE solve per step (or a finite difference with its own error). Brent needs only $g$.
+- **Fast.** Superlinear near the root: 9 PDE solves from the $[-200, 500]$ bp bracket to $10^{-8}$ bp.
+
+#### vi. Alternatives
+
+| Method | Status |
+|---|---|
+| Bisection | Same guarantee, but about 36 PDE solves for the same tolerance |
+| Newton / secant | Fast, but no bracket, so no convergence guarantee; Newton needs $\partial P/\partial s$ |
+| Illinois (regula falsi with halving) | Used until 2026-12-18; kept in `roots.py` and as a test benchmark. Same OAS to $3 \times 10^{-9}$ bp, also 9 PDE solves; less common in production libraries |
+| `scipy.optimize.brentq` | Test benchmark only |
+
+#### vii. Assumptions and Limitations
+
+- The bracket $[-200, 500]$ bp must contain the root; a price outside the range raises an error instead of extrapolating.
+- The tolerance bounds the error in $s$ for the discretized model only. The grid error in the OAS (0.023 bp) is about $10^6$ times larger, so the root tolerance is not a binding source of error.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| Polynomials, monotone and nearly flat functions vs `scipy.optimize.brentq` | Agree to $10^{-13}$ | `test_brent_matches_scipy_brentq` |
+| Known roots ($x^3 - 2x - 5$, $\sqrt 2$) | To $10^{-12}$ | `test_brent_known_root` |
+| Root at an end point; reversed bracket | Exact; same root | `test_brent_root_at_end_point`, `test_brent_bracket_order_does_not_matter` |
+| Same signs at both ends | `ValueError` | `test_brent_same_sign_raises` |
+| Error within $x_{tol}$ for $x_{tol} = 10^{-4}, 10^{-8}, 10^{-12}$ | Holds | `test_brent_xtol_is_respected` |
+| OAS by Brent vs Illinois (coarse grid) | Agree to $10^{-6}$ bp | `test_oas_brent_agrees_with_illinois` |
+| Model price at the OAS = market price | To $10^{-6}$ | `test_oas_reprices_market_price` |
+
+### Duration: street convention vs model
+
+#### i. Purpose
+
+Show what the model adds to risk measurement: compare the effective duration from the PDE with the durations a desk gets from street-convention yields (to maturity, to first call, to worst) on the same bond and prices.
+
+#### ii. Overview
+
+`scripts/duration_comparison.py` takes the PDE dirty price of the callable at each parallel shift of the zero curve (−175 to +175 bp, 25 bp steps, OAS fixed), treats it as the market price, solves for the yield to maturity, to every call date and to worst (Brent), and computes the modified duration of each cash-flow stream. The effective duration is the central difference of the PDE price over the neighbouring shifts (±25 bp).
+
+#### iii. Data
+
+`results/price_vs_shift.csv` (from `run_callable.py`); bond terms from `fhlb_deep_dive_terms_2026-11-23.csv`.
+
+#### iv. Specification
+
+- `pricing.conventions`: price–yield relation $P = \sum_i CF_i (1 + y/2)^{-n_i}$, $n_i = D_{30/360}(\text{settlement}, t_i)/180$; modified duration $D = \frac{1}{P}\sum_i \frac{n_i}{2} CF_i (1+y/2)^{-n_i-1}$.
+- Redemption on a call date: coupons paid up to that date plus par, plus accrued interest when the call date is off the coupon cycle (12/28 and 6/28 dates).
+- Yield to worst: the lowest yield over all 8 call dates and maturity.
+- Effective duration: $D_{\text{eff}} = (P_{-} - P_{+})/(2\,\Delta y\,P_0)$, $\Delta y = 25$ bp.
+- Outputs `results/duration_comparison.csv`, `figures/duration_comparison.png` (the yield-to-worst jump is placed where the interpolated PDE price crosses par clean, −39.7 bp).
+
+Results (years):
+
+| Shift (bp) | Model effective | Yield to worst | To maturity | To first call |
+|---|---|---|---|---|
+| −100 | 1.18 | 0.82 (first call) | 2.61 | 0.82 |
+| −50 | 1.41 | 0.81 (first call) | 2.60 | 0.81 |
+| 0 (today) | 1.67 | 2.60 (maturity) | 2.60 | 0.81 |
+| +100 | 2.16 | 2.59 (maturity) | 2.59 | 0.80 |
+
+#### v. Rationale
+
+- Yield to worst is the market's quick convention for callables: it assumes the bond is either called on the worst date or never called. At today's price (clean 99.38, below par) the worst date is maturity, so it reports 2.60 years, 56% above the model's 1.67.
+- The worst date switches from maturity to the first call when the clean price crosses par (about −40 bp here), so the convention's duration jumps from 2.60 to 0.81. The model's duration moves smoothly (0.96 to 2.41 over ±175 bp) because it values both outcomes under the calibrated volatility; this is the negative convexity on the previous slide.
+- No new numerics: the yields use the project's Brent solver; the durations use existing PDE prices.
+
+#### vi. Alternatives
+
+| Alternative | Status |
+|---|---|
+| Bloomberg YAS yield-to-worst duration as a benchmark | Not in the screenshot set; computed here from the street-convention formula |
+| Effective duration from a finer shift grid | The ±25 bp central difference matches `risk_deep_dive.csv` (1.670); a finer grid would only move the curve slightly |
+
+#### vii. Assumptions and Limitations
+
+- Parallel shifts only; the model price stands in for the market price at each shift.
+- Street convention here uses 30/360 periods from settlement and fractional-period compounding; Bloomberg's exact yield conventions may differ slightly.
+- Durations by yield (street) and by zero-curve shift (model) are measured against different rates; for the no-call bond at its model price (101.40) the two give 2.61 by yield and 2.67 by curve shift, so the comparison is accurate to about 0.06 years.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| Cash flows to maturity = bond cash flows; first period 124/180 | Exact | `test_flows_to_maturity_match_bond_cash_flows` |
+| Mid-period call pays par + 3 months' accrued | Exact | `test_flows_to_mid_period_call_include_accrued` |
+| Price → yield → price; analytic duration = finite difference | $10^{-9}$; $10^{-7}$ relative | `test_yield_round_trip_and_duration` |
+| Worst date: maturity below par, first call above par | Holds | `test_yield_to_worst_picks_maturity_below_par_and_first_call_above` |
+| Effective duration at 0 bp = `risk_deep_dive.csv` | To $10^{-3}$ | `test_effective_duration_column_matches_risk_results` |
+
+### Peer relative value
+
+#### i. Purpose
+
+Put the deep-dive bond's OAS in context: compare it with FHLB callables of nearly the same maturity, priced on the same date with the same curve and volatility.
+
+#### ii. Overview
+
+For each bond, solve the OAS (callable PDE + Brent) and the Z-spread (same PDE with the call removed + Brent) at the BVAL bid, mid and ask prices; the option cost is Z-spread − OAS. The deep-dive bond's rows are read from `results/oas_deep_dive.csv`; the three peers are computed by `scripts/peer_oas.py`.
+
+#### iii. Data
+
+Bloomberg, 2026-11-23, screenshots 31–33 and 40–45 (DES, DES Schedules, HP). Peers are the three FHLB callables in the screenshot set whose maturity is closest to 09/28/29. All are FHLB unsecured, fixed, semiannual, 30/360, callable quarterly at 100 on discrete dates after a one-year lockout. Prices are the 11/23/26 row of the HP table (not the live price in the header). Stored in `data/raw/bloomberg/fhlb_peers_2026-11-23.csv`.
+
+| Bond | CUSIP | Accrual / 1st coupon | Calls (quarterly, at 100) | Amount (USD mm) | BVAL bid / ask |
+|---|---|---|---|---|---|
+| FHLB 5 09/28/29 (deep dive) | 3130BCAL7 | 09/28/26 / 03/28/27 | 09/28/27–06/28/29 | 106.5 | 99.273 / 99.488 |
+| FHLB 4½ 08/27/29 | 3130BBW84 | 08/27/26 / 02/27/27 | 08/27/27–05/27/29 | 50 | 98.161 / 98.379 |
+| FHLB 5.22 08/29/29 | 3130BCF32 | 09/29/26 / 03/29/27 | 09/29/27–06/29/29 | 50 | 99.606 / 99.766 |
+| FHLB 5 06/29/29 | 3130BCBW2 | 09/29/26 / 03/29/27 | 09/29/27–03/29/29 | 45 | 99.293 / 99.470 |
+
+#### iv. Specification
+
+- `pricing.bonds.load_peers()` builds a `CallableBond` per row; `semiannual_dates(first, maturity)` generates coupon dates every 6 months and appends the maturity when it is off the cycle.
+- `CallableBond.cashflows()`: each coupon is $100\,c\,D_{30/360}(t_{i-1}, t_i)/360$ with $t_0$ the accrual date. This equals $100c/2$ for a full period (all coupons of the deep-dive bond, unchanged) and gives a short final coupon for 5.22 08/29/29 (150 days, 2.175) and 5 06/29/29 (90 days, 1.25).
+- Curve from Part I; $a = 0.03$ and $\sigma = 121.75$ bp calibrated to the deep-dive bond's co-terminal swaptions (Part II), used for every bond.
+- Output `results/peer_oas.csv` (bond, CUSIP, coupon, maturity, first call, price source, clean price, OAS, Z-spread, option cost); `figures/peer_spreads.png` (mid-price Z-spread split into OAS and option cost; whisker = OAS from the ask to the bid price).
+
+Results (bp, mid price):
+
+| Bond | Mid price | OAS (ask–bid) | Option cost | Z-spread |
+|---|---|---|---|---|
+| FHLB 5 09/28/29 | 99.3805 | 23.2 (16.8–29.6) | 46.0 | 69.3 |
+| FHLB 4½ 08/27/29 | 98.270 | 37.5 (31.8–43.1) | 26.3 | 63.7 |
+| FHLB 5.22 08/29/29 | 99.686 | 28.2 (23.0–33.3) | 51.6 | 79.8 |
+| FHLB 5 06/29/29 | 99.3815 | 30.3 (24.7–35.8) | 40.8 | 71.1 |
+
+#### v. Rationale
+
+- The OAS removes the value of the call, so it is the spread that can be compared across bonds with different coupons and call schedules; the Z-spread mixes credit and liquidity with option value (Z-spread minus OAS ranges from 26 to 52 bp here).
+- Same issuer, same structure (quarterly Bermudan after one year) and maturities within 3 months keep the comparison close to like-for-like, using data already in the project.
+- The option cost moves with coupon and call schedule as expected: lowest for the 4½% bond (price 98.27, the call is out of the money), highest for the 5.22% bond.
+
+#### vi. Alternatives
+
+| Alternative | Status |
+|---|---|
+| Re-calibrate $\sigma$ to each bond's own co-terminal swaptions | Not done: the call dates differ by only 1–3 months, so each bond's co-terminal swaptions would be interpolated from the same VCUB quotes. A common $\sigma$ keeps the model identical across bonds, so OAS differences come from prices and terms only |
+| Compare Z-spreads or yields | Not comparable across call features (see v) |
+| Larger peer set (other maturities, FFCB / FNMA) | Not in the screenshot set; would need a curve of OAS by maturity |
+
+#### vii. Assumptions and Limitations
+
+- One $\sigma$ for all four bonds, calibrated to the deep-dive bond's call dates; the peers' call dates differ by 1–3 months. The $\sigma$ sensitivity of the deep-dive OAS (error budget) shows the size of this effect: a change in $\sigma$ moves each bond's OAS and option cost in opposite directions by the same amount.
+- The model uses at-the-money normal vols. The 4½% bond's call is further out of the money, so a volatility skew would change its option cost more than the others'. Part of its higher OAS may reflect this.
+- BVAL bid/ask are evaluated prices, not trades. At mid the deep-dive bond has the lowest OAS (5.0–14.3 bp below the peers), but its ask–bid OAS range overlaps those of 5.22 08/29/29 and 5 06/29/29; only the gap to the 4½% bond is larger than the bid–ask range.
+- Issue sizes differ (45–106.5 USD mm); liquidity is not modelled.
+- The short final coupon is computed with 30/360 accrual from the last regular date; the Bloomberg Coupons page was not captured to confirm it.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| Peer terms load; bid < mid < ask; last call before maturity | Holds | `test_peer_terms_loaded` |
+| Short final coupon (150 and 90 days, 30/360); on-cycle bond has equal coupons | Exact | `test_short_final_coupon_30_360` |
+| Deep-dive cash flows unchanged by the 30/360 coupon formula | Exact | `test_deep_dive_cash_flows_unchanged` |
+| Each peer: model price at the OAS = market dirty price; closed-form discounting at the Z-spread = market dirty price; Z-spread > OAS | To $10^{-6}$ | `test_peer_reprices_at_oas_and_z_spread` |
 
 ## Part IV. Mortgage Pass-Through OAS
 
@@ -417,6 +599,11 @@ The test knots in `tests/test_interpolation.py` use 14 Treasury tenors with simp
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-18 | III PDE (diagnostics, figure) | `scripts/make_figures.py order` draws `figures/pde_convergence_order.png`: observed order $p = \log_2$(ratio of successive errors) per grid halving for the five variants (option and callable), read from `results/pde_convergence_ablation.csv`; cell colour $|p - 2|$. Replaces the log-log line plot on the convergence slide; no numbers change | Easier to read than ten lines on two log-log panels: the final scheme gives $p$ = 1.93–2.02 (option) and 1.99–2.02 (callable); with one fix or none $p$ ranges from −2.2 to 8.8; implicit Euler tends to 1 |
+| 2026-12-18 | III Duration (convention vs model) | New `pricing/conventions.py` (street-convention yield to maturity / call / worst and modified duration); `scripts/duration_comparison.py` writes `results/duration_comparison.csv` and `figures/duration_comparison.png`; `tests/test_conventions.py` | Replace the price-vs-shift figure on the risk slide with evidence of what the model adds: today yield-to-worst duration is 2.60 (maturity) vs model effective 1.67; yield to worst jumps to 0.81 when the clean price crosses par (about −40 bp), the model moves smoothly |
+| 2026-12-18 | III Peer relative value | New `data/raw/bloomberg/fhlb_peers_2026-11-23.csv` (3 FHLB callables, screenshots 31–33, 40–45), `load_peers` and `semiannual_dates` in `pricing/bonds.py`; `CallableBond.cashflows` now computes each coupon by 30/360 accrual (supports a short final coupon; deep-dive cash flows unchanged); `scripts/peer_oas.py` writes `results/peer_oas.csv` and `figures/peer_spreads.png`; `tests/test_peers.py` | Put the OAS in context. At mid, OAS 23.2 bp vs 28.2 (5.22 08/29/29), 30.3 (5 06/29/29), 37.5 (4½ 08/27/29); option cost 46.0 vs 51.6, 40.8, 26.3. Common $\sigma$ = 121.75 bp |
+| 2026-12-18 | III OAS (spread decomposition) | New `solve_z_spread` in `pricing/callable_bond.py` (bond without the call, same PDE, Brent); `run_callable.py` adds `z_spread_bp` and `option_cost_bp` to `results/oas_deep_dive.csv`; `make_figures.py spread` draws `figures/spread_decomposition.png` | Show what the OAS means for an investor: at mid, Z-spread 69.3 bp = OAS 23.2 bp + option cost 46.0 bp (bid 73.3 = 29.6 + 43.7; ask 65.3 = 16.8 + 48.5). Checked: option value 1.24 / bullet duration 2.67 ≈ 46 bp. The Z-spread does not depend on σ, so a change in σ moves the option cost and the OAS one-for-one in opposite directions |
+| 2026-12-18 | III OAS root finding | `solve_oas` and `scripts/oas_error_budget.py` use a project-written Brent's method (`roots.brent`, $x_{tol} = 10^{-12}$ in $s$ = $10^{-8}$ bp) instead of Illinois; Illinois kept in `roots.py` and as a test benchmark, `scipy.optimize.brentq` as a test benchmark. Error budget root tolerance is now $x_{tol}$ ($10^{-8}$ bp) instead of $10^{-9}/|\partial P/\partial s|$ ($6 \times 10^{-8}$ bp); figure x-axis starts at $10^{-9}$ | Brent is the industry-standard bracketing solver (QuantLib `CallableBond::OAS`, SciPy `brentq`). OAS unchanged: 23.2374321716 bp (Brent) vs 23.2374321745 bp (Illinois), difference $3 \times 10^{-9}$ bp; both take 9 PDE solves |
 | 2026-12-18 | III PDE (diagnostics) | `scripts/make_figures.py`: the ablation is now 2×2 (smoothing = Rannacher damping steps + cell averaging, on/off × exact step average of $f(0,t)$, on/off) plus implicit Euler ($\theta = 1$), grids $m = 50$–$1600$, and a callable-bond panel (successive-grid differences). `pde_variant` gains a `theta` argument. The production solver is unchanged | Show which ingredient gives clean order 2. Only both fixes do: ratios 3.81–4.06 (option) and 3.97–4.06 (callable); with one fix or none they range 0.2–440; implicit Euler 1.48, 1.70, 1.89 (first order). A check without cell averaging (Rannacher + exact $f$ only) was also erratic, so the scheme is the simplest one that converges cleanly |
 | 2026-12-18 | III OAS (error budget) | New `scripts/oas_error_budget.py`: OAS re-solved on grids $m = 100$–$1600$ ($\Delta t$ halved with $\Delta x$); domain truncation $n_{sd} = 3$–$9$ at fixed $\Delta x$; Newton history of the curve bootstrap. Outputs `results/oas_grid_convergence.csv`, `oas_error_budget.csv`, `numerical_checks.csv`, `figures/oas_error_budget.png` | Grid error in the OAS at the production grid is 0.023 bp (Richardson; price error / $|\partial P/\partial s|$ gives the same); truncation ±6 → ±9 sd changes it by under $10^{-9}$ bp; root tolerance $6 \times 10^{-8}$ bp. Model and market ranges are 0.3–12 bp, so they dominate. Newton: $e_{k+1}/e_k^2$ = 12, 44, 52 (quadratic) |
 | 2026-12-17 | 1.1, 1.3 | Section 1.1 now describes the SOFR data. Section 1.3 numbers recomputed on the SOFR curve (25 knots, 50Y end), replacing the provisional Treasury figures; comparisons now run to 50Y instead of 30Y; spline LU check added for the SOFR knots. The "knots are not FOMC dates" limitation is removed | Main curve is now SOFR (Section 1.2). Variant C still chosen: no jump at 3Y, flat forward at 50Y |
@@ -427,6 +614,8 @@ The test knots in `tests/test_interpolation.py` use 14 Treasury tenors with simp
 
 ## References
 
+- Brent, R. (1973). *Algorithms for Minimization without Derivatives*. Prentice-Hall, Ch. 4. (Brent's root-finding method.)
+- QuantLib, `ql/experimental/callablebonds/callablebond.cpp` (`CallableBond::OAS` uses the `Brent` solver). https://github.com/lballabio/QuantLib
 - Rannacher, R. (1984). Finite element solution of diffusion problems with irregular data. *Numerische Mathematik*, 43, 309–327. (Damping steps after a non-smooth payoff.)
 - Pooley, D., Vetzal, K. and Forsyth, P. (2003). Convergence remedies for non-smooth payoffs in option pricing. *Journal of Computational Finance*, 6(4), 25–40. (Cell averaging and Rannacher smoothing.)
 - FixedIncome2025 course notes, Ch. 18 "Finite Difference Method" (Crank–Nicolson, Thomas algorithm).

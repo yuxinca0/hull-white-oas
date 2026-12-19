@@ -21,7 +21,8 @@ Numerical error estimates (production grid G0):
      error of G0 is estimated by Richardson, (OAS_G0 - OAS_G1) * 4/3 (G1 = G0 refined once).
   2. Price-based: e_OAS = e_price / |dP/ds|, e_price = (P_G0 - P_G1) * 4/3 at the G0 OAS,
      dP/ds by a central difference of +-1 bp in the spread on G0.
-  Root-finding: Illinois stops at |P - target| <= 1e-9, i.e. |error in s| <= 1e-9 / |dP/ds|.
+  Root-finding: Brent stops when the bracket half-width is below xtol / 2 (plus rounding),
+  i.e. |error in s| <= xtol = 1e-12 = 1e-8 bp.
 """
 
 from __future__ import annotations
@@ -37,10 +38,10 @@ from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs
 from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
-from hwoas.numerics.roots import illinois
+from hwoas.numerics.roots import brent
 from hwoas.plotting import COLORS, figure, save
 from hwoas.pricing.bonds import load_deep_dive
-from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas
+from hwoas.pricing.callable_bond import XTOL, market_dirty_price, model_dirty_price, solve_oas
 from hwoas.pricing.pde import Grid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +76,7 @@ def stage_grid(ms):
     rows = []
     for m in ms:
         g = grid_for(m)
-        s = illinois(lambda s: model_dirty_price(hw, bond, s, True, g) - target, s0 - 2e-4, s0 + 2e-4, tol=1e-11)
+        s = brent(lambda s: model_dirty_price(hw, bond, s, True, g) - target, s0 - 2e-4, s0 + 2e-4, xtol=XTOL)
         rows.append({"m": m, "dt_days": 365 * g.dt_max, "oas_bp": 1e4 * s,
                      "price_at_production_oas": model_dirty_price(hw, bond, s0, True, g)})
         print(rows[-1], flush=True)
@@ -99,7 +100,7 @@ def stage_checks():
     rows = []
     for n_sd in (3.0, 4.5, 6.0, 7.5, 9.0):
         g = Grid(n_sd=n_sd, m=int(round(M0 * n_sd / 6)))      # same Delta x as production
-        s = illinois(lambda s: model_dirty_price(hw, bond, s, True, g) - target, s0 - 2e-4, s0 + 2e-4, tol=1e-11)
+        s = brent(lambda s: model_dirty_price(hw, bond, s, True, g) - target, s0 - 2e-4, s0 + 2e-4, xtol=XTOL)
         rows.append({"check": "domain truncation", "k": n_sd, "value": 1e4 * s, "unit": "OAS bp (n_sd = k)",
                      "ratio": np.nan})
     h = curve.history                      # max|F| before each Newton step, then at the solution
@@ -126,7 +127,7 @@ def stage_budget():
     e_price = (p0 - p1) * 4 / 3
     e_oas_price_based = abs(e_price / dpds)
     e_oas_direct = abs(conv.loc[M0, "oas_bp"] - conv.loc[2 * M0, "oas_bp"]) * 4 / 3
-    e_root = 1e-9 / abs(dpds)
+    e_root = 1e4 * XTOL          # bp
 
     def oas_at(sigma, a=A, clean=px["hp_mid"]):
         return solve_oas(HullWhite(curve, a, sigma), bond, clean).oas_bp
@@ -151,7 +152,7 @@ def stage_budget():
          f"|OAS(m=400) - OAS(m=800)| x 4/3", min(o0, o_fine), max(o0, o_fine)),
         ("numerical", "PDE discretization (price error / dP/ds)", e_oas_price_based,
          f"|{e_price:.2e}| / {abs(dpds):.4f} per bp", np.nan, np.nan),
-        ("numerical", "Root-finding tolerance (Illinois)", e_root, "1e-9 / |dP/ds|", o0 - e_root, o0 + e_root),
+        ("numerical", "Root-finding tolerance (Brent)", e_root, "xtol = 1e-12 in s = 1e-8 bp", o0 - e_root, o0 + e_root),
         ("numerical", "Domain truncation (n_sd 6 -> 9)", e_trunc,
          "OAS at n_sd = 3 / 4.5 / 6 / 7.5 / 9: " + " / ".join(f"{v:.6f}" for v in tr.values) + " bp",
          min(tr.loc[6.0], tr.loc[9.0]), max(tr.loc[6.0], tr.loc[9.0])),
@@ -183,16 +184,17 @@ def stage_budget():
         for yi, v in zip(y, show["oas_uncertainty_bp"]):
             ax.text(v * 1.5, yi, f"{v:.1e}" if v < 1e-3 else f"{v:.2g}" if v < 1 else f"{v:.1f}",
                     va="center", fontsize=9, color=COLORS["note"])
-        labels = ["PDE grid error (m = 400, Δt = 1 day)", "Root-finding tolerance (Illinois)",
+        labels = ["PDE grid error (m = 400, Δt = 1 day)", "Root-finding tolerance (Brent)",
                   "a from 0.01 to 0.05 (σ recalibrated)", "σ ± calibration RMSE (1.13 bp)",
                   "BVAL bid/ask (half spread)", "σ ± 20% (stress)"]
         ax.set_yticks(y, labels)
         ax.set_xscale("log")
-        ax.set_xlim(1e-8, 300)
+        ax.set_xlim(1e-9, 300)
         ax.set(xlabel="OAS uncertainty (bp, log scale)")
         from matplotlib.patches import Patch
         ax.legend(handles=[Patch(color=COLORS["model"], label="Numerical"),
-                           Patch(color=COLORS["benchmark"], label="Model and market")], loc="upper right")
+                           Patch(color=COLORS["benchmark"], label="Model and market")],
+                  loc="lower left", bbox_to_anchor=(0, 1.01), ncol=2, frameon=False)
         save(fig, FIG / "oas_error_budget.png")
 
 

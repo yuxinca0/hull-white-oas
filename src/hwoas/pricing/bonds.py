@@ -36,27 +36,53 @@ class CallableBond:
         return 100.0 * self.coupon * days_30_360(prev, d) / 360.0
 
     def cashflows(self):
-        """(dates, amounts per 100 face): semiannual coupons, principal at maturity."""
-        amt = [100.0 * self.coupon / 2.0] * len(self.coupon_dates)
+        """(dates, amounts per 100 face): each coupon = 100 * coupon * 30/360 accrual since the previous
+        coupon date (= coupon / 2 for a full semiannual period; less for a short final period),
+        principal at maturity."""
+        prev = [self.accrual_start] + list(self.coupon_dates[:-1])
+        amt = [100.0 * self.coupon * days_30_360(p, d) / 360.0 for p, d in zip(prev, self.coupon_dates)]
         amt[-1] += 100.0
         return self.coupon_dates, np.array(amt)
+
+
+def semiannual_dates(first: date, maturity: date) -> list:
+    """Unadjusted coupon dates every 6 months from `first`; maturity is appended when it is off the
+    cycle (short final period)."""
+    cds, c = [], first
+    while c <= maturity:
+        cds.append(c)
+        c = date(c.year + (c.month + 6 - 1) // 12, (c.month + 6 - 1) % 12 + 1, c.day)
+    if cds[-1] != maturity:
+        cds.append(maturity)
+    return cds
 
 
 def load_deep_dive() -> tuple[CallableBond, dict]:
     """FHLB 5 09/28/29 (3130BCAL7) and its 2026-11-23 BVAL prices."""
     df = pd.read_csv(BLOOMBERG / "fhlb_deep_dive_terms_2026-11-23.csv").set_index("field")["value"]
     d = lambda s: date.fromisoformat(s)
-    maturity, first = d(df["maturity"]), d(df["first_coupon_date"])
-    cds, c = [], first
-    while c <= maturity:
-        cds.append(c)
-        c = date(c.year + (c.month + 6 - 1) // 12, (c.month + 6 - 1) % 12 + 1, c.day)
+    cds = semiannual_dates(d(df["first_coupon_date"]), d(df["maturity"]))
     bond = CallableBond(name=df["name"], coupon=float(df["coupon_pct"]) / 100, coupon_dates=cds,
                         accrual_start=d(df["interest_accrual_date"]),
                         call_dates=[d(x) for x in df["call_dates"].split(";")])
     prices = {"hp_mid": float(df["bval_mid_2026-11-23_hp"]), "srch_mid": float(df["bval_mid_2026-11-23_srch"]),
               "bid": float(df["bval_bid_2026-11-23"]), "ask": float(df["bval_ask_2026-11-23"])}
     return bond, prices
+
+
+def load_peers() -> list[tuple[CallableBond, dict]]:
+    """FHLB callables maturing within 3 months of the deep-dive bond, with 2026-11-23 BVAL bid/ask (HP)."""
+    df = pd.read_csv(BLOOMBERG / "fhlb_peers_2026-11-23.csv", dtype=str)
+    d = lambda s: date.fromisoformat(s)
+    out = []
+    for _, r in df.iterrows():
+        bond = CallableBond(name=r["name"], coupon=float(r["coupon_pct"]) / 100,
+                            coupon_dates=semiannual_dates(d(r["first_coupon_date"]), d(r["maturity"])),
+                            accrual_start=d(r["interest_accrual_date"]),
+                            call_dates=[d(x) for x in r["call_dates"].split(";")])
+        bid, ask = float(r["bval_bid_2026-11-23"]), float(r["bval_ask_2026-11-23"])
+        out.append((bond, {"cusip": r["cusip"], "bid": bid, "ask": ask, "mid": round((bid + ask) / 2, 6)}))
+    return out
 
 
 SETTLEMENT = add_business_days(SETTLE, 1)    # agency bonds settle T+1

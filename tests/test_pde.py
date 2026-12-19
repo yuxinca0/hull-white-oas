@@ -14,7 +14,7 @@ from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs, year
 from hwoas.model.hull_white import HullWhite
 from hwoas.pricing.bonds import SETTLEMENT, days_30_360, load_deep_dive
-from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas
+from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
 from hwoas.pricing.pde import Event, Grid, cashflow, issuer_call, solve
 
 SIGMA, A = 0.012175, 0.03
@@ -125,3 +125,13 @@ def test_oas_reprices_market_price(hw, bond):
     assert model_dirty_price(hw, b, r.oas_bp / 1e4, True) == pytest.approx(market_dirty_price(b, p["hp_mid"]), abs=1e-6)
     assert 0 < r.oas_bp < 100
     assert r.option_value > 0
+
+
+def test_z_spread_matches_discounted_cash_flows(hw, bond):
+    b, p = bond
+    z = solve_z_spread(hw, b, p["hp_mid"]) / 1e4
+    dates, amt = b.cashflows()
+    closed = sum(a * float(hw.P0(year(d))) * np.exp(-z * year(d)) for d, a in zip(dates, amt))
+    closed /= float(hw.P0(year(SETTLEMENT)))
+    assert closed == pytest.approx(market_dirty_price(b, p["hp_mid"]), abs=1e-6)
+    assert 1e4 * z > solve_oas(hw, b, p["hp_mid"]).oas_bp       # option cost > 0

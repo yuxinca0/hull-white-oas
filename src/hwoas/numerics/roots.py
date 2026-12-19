@@ -47,3 +47,53 @@ def illinois(f, lo: float, hi: float, tol: float = 1e-12, max_iter: int = 200) -
                 fhi *= 0.5
             side = +1
     raise RuntimeError("Illinois method did not converge")
+
+
+_RTOL = 4 * 2.220446049250313e-16
+
+
+def brent(f, lo: float, hi: float, xtol: float = 1e-12, max_iter: int = 100) -> float:
+    """Root of f on a bracket [lo, hi] by Brent's method (Brent 1973, the zeroin algorithm).
+
+    Each step tries inverse quadratic interpolation (secant when only two points are
+    distinct) and falls back to bisection when the trial step is not small enough, so the
+    bracket [x, x_blk] always holds a sign change. Stops when the bracket half-width is
+    below (xtol + 4 eps |x|) / 2, so |x - root| <= xtol + 4 eps |x|.
+    """
+    xpre, xcur = float(lo), float(hi)
+    fpre, fcur = f(xpre), f(xcur)
+    if fpre == 0:
+        return xpre
+    if fcur == 0:
+        return xcur
+    if fpre * fcur > 0:
+        raise ValueError("f(lo) and f(hi) must have opposite signs")
+    xblk = fblk = spre = scur = 0.0
+    for _ in range(max_iter):
+        if fpre != 0 and fcur != 0 and (fpre < 0) != (fcur < 0):
+            xblk, fblk = xpre, fpre              # x_blk: the end of the bracket opposite x_cur
+            spre = scur = xcur - xpre
+        if abs(fblk) < abs(fcur):                # keep the best point in x_cur
+            xpre, xcur, xblk = xcur, xblk, xcur
+            fpre, fcur, fblk = fcur, fblk, fcur
+        delta = (xtol + _RTOL * abs(xcur)) / 2
+        sbis = (xblk - xcur) / 2
+        if fcur == 0 or abs(sbis) < delta:
+            return xcur
+        if abs(spre) > delta and abs(fcur) < abs(fpre):
+            if xpre == xblk:                     # secant
+                stry = -fcur * (xcur - xpre) / (fcur - fpre)
+            else:                                # inverse quadratic interpolation
+                dpre = (fpre - fcur) / (xpre - xcur)
+                dblk = (fblk - fcur) / (xblk - xcur)
+                stry = -fcur * (fblk * dblk - fpre * dpre) / (dblk * dpre * (fblk - fpre))
+            if 2 * abs(stry) < min(abs(spre), 3 * abs(sbis) - delta):
+                spre, scur = scur, stry          # accept the interpolation step
+            else:
+                spre = scur = sbis               # bisection
+        else:
+            spre = scur = sbis                   # bisection
+        xpre, fpre = xcur, fcur
+        xcur += scur if abs(scur) > delta else (delta if sbis > 0 else -delta)
+        fcur = f(xcur)
+    raise RuntimeError("Brent's method did not converge")

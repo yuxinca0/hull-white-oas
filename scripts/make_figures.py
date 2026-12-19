@@ -11,10 +11,17 @@ Outputs (figures/ and results/):
                                        (+ results/oas_vs_sigma.csv).
 5. takeaway_convergence_ratios.png  (answer slide)     Error ratio per grid halving of the final scheme (option and
                                        callable), read from results/pde_convergence_ablation.csv.
+   takeaway_spread.png                 Mid-price Z-spread = OAS + option cost, read from results/oas_deep_dive.csv.
    takeaway_oas_ranges.png             OAS range by source of uncertainty around the mid OAS, read from
                                        results/oas_error_budget.csv (run scripts/oas_error_budget.py first).
 
-Usage: python scripts/make_figures.py [vcub] [surface] [ablation] [oas] [takeaways]   (default: all)
+7. pde_convergence_order.png           Observed convergence order p = log2(ratio) per grid halving for each variant
+                                       of figure 3 (option and callable), read from results/pde_convergence_ablation.csv.
+
+6. spread_decomposition.png           Z-spread = OAS + option cost at the bid, mid and ask prices, read from
+                                       results/oas_deep_dive.csv (run scripts/run_callable.py first).
+
+Usage: python scripts/make_figures.py [vcub] [surface] [ablation] [oas] [takeaways] [spread] [order]   (default: all)
 
 Scheme variants in figure 3 (same grids, Delta t halved with Delta x):
 - smoothing = Rannacher start-up steps + cell averaging of kinked payoffs (on/off);
@@ -354,6 +361,90 @@ def fig_takeaways():
         save(fig, FIG / "takeaway_oas_ranges.png")
 
 
+def fig_takeaway_spread():
+    """Answer slide: mid-price Z-spread = OAS + option cost, from results/oas_deep_dive.csv."""
+    d = pd.read_csv(RES / "oas_deep_dive.csv").set_index("price_source").loc["BVAL mid (HP)"]
+    o, c, z = d["oas_bp"], d["option_cost_bp"], d["z_spread_bp"]
+    with figure(figsize=(5.8, 2.9)) as fig:
+        ax = fig.add_subplot(111)
+        ax.barh(0, o, height=0.5, color=COLORS["model"])
+        ax.barh(0, c, left=o, height=0.5, color=COLORS["benchmark"])
+        ax.text(o / 2, 0, f"{o:.1f}", ha="center", va="center", fontsize=13, color="white", fontweight="bold")
+        ax.text(o + c / 2, 0, f"{c:.1f}", ha="center", va="center", fontsize=13, color=COLORS["note"],
+                fontweight="bold")
+        ax.text(o / 2, -0.42, "OAS", ha="center", va="top", fontsize=10.5, color=COLORS["model"])
+        ax.text(o + c / 2, -0.42, "Option cost\n(issuer's call)", ha="center", va="top", fontsize=10.5,
+                color=COLORS["muted"])
+        # bracket over the whole bar: Z-spread
+        yb = 0.42
+        ax.plot([0, 0, z, z], [yb - 0.06, yb, yb, yb - 0.06], color=COLORS["note"], lw=1.0)
+        ax.text(z / 2, yb + 0.05, f"Z-spread {z:.1f} bp", ha="center", va="bottom", fontsize=10.5,
+                color=COLORS["note"])
+        ax.set(xlim=(0, 75), ylim=(-0.85, 0.75), xlabel="Spread over the SOFR zero curve, mid price (bp)")
+        ax.set_yticks([])
+        ax.spines["left"].set_visible(False)
+        save(fig, FIG / "takeaway_spread.png")
+
+
+def fig_spread_decomposition():
+    """Z-spread = OAS + option cost at the bid, mid and ask prices, from results/oas_deep_dive.csv."""
+    d = pd.read_csv(RES / "oas_deep_dive.csv").set_index("price_source")
+    rows = [("BVAL bid", "Bid 99.273"), ("BVAL mid (HP)", "Mid 99.3805"), ("BVAL ask", "Ask 99.488")]
+    with figure(figsize=(6.6, 3.4)) as fig:
+        ax = fig.add_subplot(111)
+        y = np.arange(len(rows))[::-1]
+        for yi, (key, label) in zip(y, rows):
+            o, c, z = d.loc[key, ["oas_bp", "option_cost_bp", "z_spread_bp"]]
+            ax.barh(yi, o, height=0.55, color=COLORS["model"], label="OAS" if yi == y[0] else None)
+            ax.barh(yi, c, left=o, height=0.55, color=COLORS["benchmark"],
+                    label="Option cost" if yi == y[0] else None)
+            ax.text(o / 2, yi, f"{o:.1f}", ha="center", va="center", fontsize=9.5, color="white")
+            ax.text(o + c / 2, yi, f"{c:.1f}", ha="center", va="center", fontsize=9.5, color=COLORS["note"])
+            ax.text(z + 1.2, yi, f"{z:.1f}", ha="left", va="center", fontsize=9.5, color=COLORS["note"])
+        ax.set_yticks(y, [r[1] for r in rows])
+        ax.set_xlim(0, 85)
+        ax.set(xlabel="Spread over the SOFR zero curve (bp)")
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1.01), ncol=2, frameon=False)
+        save(fig, FIG / "spread_decomposition.png")
+
+
+def fig_convergence_order():
+    """Observed order p = log2(ratio of successive errors) per grid halving, from
+    results/pde_convergence_ablation.csv. Cell colour = |p - 2| (white = second order)."""
+    import matplotlib.colors as mcolors
+    d = pd.read_csv(RES / "pde_convergence_ablation.csv")
+    rows = ["CN, no fixes", "CN + smoothing", "CN + exact f", "CN + both (final)", "Implicit Euler + both"]
+    ms = sorted(d["m"].unique())
+    cols = [str(m) for m in ms[1:]]
+    cmap = mcolors.LinearSegmentedColormap.from_list("dev", ["#ffffff", "#f4c7c1", COLORS["red"]])
+    with figure(figsize=(7.6, 3.4)) as fig:
+        axes = fig.subplots(1, 2, sharey=True)
+        for ax, col, label in zip(axes, ["euro_ratio", "callable_ratio"],
+                                  ["European option (error vs closed form)", "Callable bond (change between grids)"]):
+            r = d.pivot(index="variant", columns="m", values=col).loc[rows, ms[1:]]
+            p = np.log2(r.abs().to_numpy(dtype=float))
+            ax.imshow(np.clip(np.abs(p - 2), 0, 3), cmap=cmap, vmin=0, vmax=3, aspect="auto")
+            for i in range(len(rows)):
+                for j in range(len(cols)):
+                    v = p[i, j]
+                    txt = "–" if np.isnan(v) else f"{v:.2f}"
+                    dark = not np.isnan(v) and abs(v - 2) > 2.0
+                    ax.text(j, i, txt, ha="center", va="center", fontsize=9,
+                            color="white" if dark else COLORS["note"],
+                            fontweight="bold" if rows[i] == "CN + both (final)" else "normal")
+            ax.set_xticks(range(len(cols)), cols)
+            ax.set_xlabel(f"Finer grid m in each halving\n{label}", fontsize=9)
+            ax.tick_params(length=0)
+            for sp in ax.spines.values():
+                sp.set_visible(False)
+            ax.add_patch(__import__("matplotlib").patches.Rectangle((-0.5, 2.5), len(cols), 1, fill=False,
+                                                                     ec=COLORS["model"], lw=1.6))
+        axes[0].set_yticks(range(len(rows)), rows)
+        axes[0].get_yticklabels()[rows.index("CN + both (final)")].set_fontweight("bold")
+        fig.subplots_adjust(wspace=0.08)
+        save(fig, FIG / "pde_convergence_order.png")
+
+
 def main():
     RES.mkdir(exist_ok=True)
     ci = formal_inputs()
@@ -364,9 +455,15 @@ def main():
     hw = HullWhite(curve, A, cal.sigma)
     s = solve_oas(hw, bond, px["hp_mid"]).oas_bp / 1e4
     print(f"sigma {1e4 * cal.sigma:.2f} bp, OAS {1e4 * s:.2f} bp")
-    which = set(sys.argv[1:]) or {"vcub", "surface", "ablation", "oas", "takeaways"}
-    if which == {"takeaways"}:
-        fig_takeaways()
+    which = set(sys.argv[1:]) or {"vcub", "surface", "ablation", "oas", "takeaways", "spread", "order"}
+    if which <= {"takeaways", "spread", "order"}:
+        if "order" in which:
+            fig_convergence_order()
+        if "takeaways" in which:
+            fig_takeaways()
+            fig_takeaway_spread()
+        if "spread" in which:
+            fig_spread_decomposition()
         return
     if "vcub" in which:
         fig_vcub(sws)
@@ -376,6 +473,11 @@ def main():
         print(fig_ablation(hw, bond, s).to_string(index=False), flush=True)
     if "takeaways" in which:
         fig_takeaways()
+        fig_takeaway_spread()
+    if "spread" in which:
+        fig_spread_decomposition()
+    if "order" in which:
+        fig_convergence_order()
     if "oas" in which:
         print(fig_oas_sigma(curve, bond, px, cal.sigma).pivot(index="sigma_bp", columns="price", values="oas_bp").round(2))
 

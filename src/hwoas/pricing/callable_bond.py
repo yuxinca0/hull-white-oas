@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from hwoas.curve.sofr_curve import year
-from hwoas.numerics.roots import illinois
+from hwoas.numerics.roots import brent
 from hwoas.pricing.bonds import SETTLEMENT, CallableBond
 from hwoas.pricing.pde import Grid, cashflow, issuer_call, solve
 
@@ -46,8 +46,19 @@ class OASResult:
     option_value: float              # bullet - callable (points per 100)
 
 
+XTOL = 1e-12      # Brent tolerance on the spread (decimal), i.e. 1e-8 bp
+
+
 def solve_oas(model, bond: CallableBond, clean: float, grid: Grid = Grid()) -> OASResult:
     target = market_dirty_price(bond, clean)
-    s = illinois(lambda s: model_dirty_price(model, bond, s, True, grid) - target, -0.02, 0.05, tol=1e-9)
+    s = brent(lambda s: model_dirty_price(model, bond, s, True, grid) - target, -0.02, 0.05, xtol=XTOL)
     bullet = model_dirty_price(model, bond, s, False, grid)
     return OASResult(1e4 * s, clean, target, bullet, bullet - target)
+
+
+def solve_z_spread(model, bond: CallableBond, clean: float, grid: Grid = Grid()) -> float:
+    """Z-spread in bp: the constant spread s over the curve at which the bond without the call
+    (cash flows discounted at P(0,t) e^{-s t}) reprices to the market dirty price."""
+    target = market_dirty_price(bond, clean)
+    s = brent(lambda s: model_dirty_price(model, bond, s, False, grid) - target, -0.02, 0.05, xtol=XTOL)
+    return 1e4 * s

@@ -1,8 +1,8 @@
 type,source,oas_uncertainty_bp,how,oas_low_bp,oas_high_bp,oas_base_bp,dp_ds_per_bp
 numerical,"PDE discretization (direct, Richardson)",0.0231465,|OAS(m=400) - OAS(m=800)| x 4/3,23.2374,23.2606,23.2374,-0.0167569
 numerical,PDE discretization (price error / dP/ds),0.0231387,|-3.88e-04| / 0.0168 per bp,,,23.2374,-0.0167569
-numerical,Root-finding tolerance (Illinois),5.96769e-08,1e-9 / |dP/ds|,23.2374,23.2374,23.2374,-0.0167569
-numerical,Domain truncation (n_sd 6 -> 9),3.39995e-12,OAS at n_sd = 3 / 4.5 / 6 / 7.5 / 9: 23.237318 / 23.237432 / 23.237432 / 23.237432 / 23.237432 bp,23.2374,23.2374,23.2374,-0.0167569
+numerical,Root-finding tolerance (Brent),1e-08,xtol = 1e-12 in s = 1e-8 bp,23.2374,23.2374,23.2374,-0.0167569
+numerical,Domain truncation (n_sd 6 -> 9),1.14007e-11,OAS at n_sd = 3 / 4.5 / 6 / 7.5 / 9: 23.237318 / 23.237432 / 23.237432 / 23.237432 / 23.237432 bp,23.2374,23.2374,23.2374,-0.0167569
 model,a = 0.01 to 0.05 (sigma recalibrated),0.297259,OAS 23.54 to 22.94 bp; half range,22.9406,23.5351,23.2374,-0.0167569
 model,sigma +- calibration RMSE (1.13 bp),0.545966,OAS 23.78 to 22.69 bp; half range,22.6913,23.7832,23.2374,-0.0167569
 market,BVAL bid/ask price,6.41678,OAS 29.59 (bid) to 16.76 (ask) bp; half range,16.7574,29.591,23.2374,-0.0167569

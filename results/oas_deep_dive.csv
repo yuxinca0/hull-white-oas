@@ -1,5 +1,5 @@
-price_source,clean_price,dirty_price,oas_bp,bullet_dirty_at_oas,call_option_value
-BVAL mid (HP),99.3805,100.1583,23.2374,101.3981,1.2398
-BVAL mid (SRCH),99.3560,100.1338,24.6963,101.3586,1.2248
-BVAL bid,99.2730,100.0508,29.5910,101.2261,1.1753
-BVAL ask,99.4880,100.2658,16.7574,101.5738,1.3081
+price_source,clean_price,dirty_price,oas_bp,bullet_dirty_at_oas,call_option_value,z_spread_bp,option_cost_bp
+BVAL mid (HP),99.3805,100.1583,23.2374,101.3981,1.2398,69.2831,46.0457
+BVAL mid (SRCH),99.3560,100.1338,24.6963,101.3586,1.2248,70.1990,45.5027
+BVAL bid,99.2730,100.0508,29.5910,101.2261,1.1753,73.3035,43.7126
+BVAL ask,99.4880,100.2658,16.7574,101.5738,1.3081,65.2672,48.5098
