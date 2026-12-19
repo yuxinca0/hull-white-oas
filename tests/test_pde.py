@@ -1,0 +1,127 @@
+"""Tests for hwoas.pricing (Crank-Nicolson PDE, callable bond, OAS).
+
+V2 known answers: zero-coupon bond = curve P(0,T); bullet bond = sum of discounted cash
+flows; European option on the coupon bond = Jamshidian closed form; a bond with one call
+date = bullet - that option. Convergence: errors fall at second order under grid refinement.
+"""
+
+from datetime import date
+
+import numpy as np
+import pytest
+
+from hwoas.curve.bootstrap import bootstrap
+from hwoas.curve.sofr_curve import formal_inputs, year
+from hwoas.model.hull_white import HullWhite
+from hwoas.pricing.bonds import SETTLEMENT, days_30_360, load_deep_dive
+from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas
+from hwoas.pricing.pde import Event, Grid, cashflow, issuer_call, solve
+
+SIGMA, A = 0.012175, 0.03
+
+
+@pytest.fixture(scope="module")
+def hw():
+    ci = formal_inputs()
+    res = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
+    return HullWhite(res, A, SIGMA)
+
+
+@pytest.fixture(scope="module")
+def bond():
+    return load_deep_dive()
+
+
+def flows_after(bond, t_exp):
+    dates, amt = bond.cashflows()
+    t = np.array([year(d) for d in dates])
+    keep = t > t_exp
+    return t[keep], amt[keep]
+
+
+def test_30_360():
+    assert days_30_360(date(2026, 9, 28), date(2026, 11, 24)) == 56
+    assert days_30_360(date(2027, 3, 28), date(2027, 9, 28)) == 180
+
+
+def test_accrued_and_dirty_price(bond):
+    b, p = bond
+    assert SETTLEMENT == date(2026, 11, 24)
+    assert b.accrued(SETTLEMENT) == pytest.approx(5.0 * 56 / 360)
+    assert market_dirty_price(b, p["hp_mid"]) == pytest.approx(99.3805 + 0.777777777778)
+
+
+def test_zero_coupon_bond_matches_curve(hw):
+    T = year(date(2029, 9, 28))
+    assert solve(hw, [cashflow(T, 1.0)]) == pytest.approx(float(hw.P0(T)), abs=1e-8)
+
+
+def test_bullet_bond_matches_discounted_cash_flows(hw, bond):
+    b, _ = bond
+    dates, amt = b.cashflows()
+    closed = sum(a * float(hw.P0(year(d))) for d, a in zip(dates, amt))
+    pde = solve(hw, [cashflow(year(d), a) for d, a in zip(dates, amt)])
+    assert pde == pytest.approx(closed, abs=1e-6)
+
+
+def european_events(bond, t_exp, strike, call=True):
+    t, c = flows_after(bond, t_exp)
+    payoff = (lambda V, x: np.maximum(V - strike, 0.0)) if call else (lambda V, x: np.maximum(strike - V, 0.0))
+    return [cashflow(ti, ci) for ti, ci in zip(t, c)] + [Event(t_exp, payoff, kink=True)]
+
+
+@pytest.mark.parametrize("call", [True, False])
+def test_european_coupon_bond_option_matches_jamshidian(hw, bond, call):
+    b, _ = bond
+    t_exp = year(date(2027, 9, 28))                 # first call date, after that coupon
+    t, c = flows_after(b, t_exp)
+    closed = hw.coupon_bond_option(t_exp, t, c, 100.0, call=call)
+    pde = solve(hw, european_events(b, t_exp, 100.0, call))
+    assert pde == pytest.approx(closed, abs=1e-4)   # default grid; error ~3e-5 per 100
+
+
+def test_one_call_date_equals_bullet_minus_call_option(hw, bond):
+    b, _ = bond
+    d = date(2027, 9, 28)
+    t_exp = year(d)
+    dates, amt = b.cashflows()
+    events = [cashflow(year(x), a) for x, a in zip(dates, amt) if x != d]
+    events.append(issuer_call(t_exp, 100.0, coupon=2.5))
+    callable_ = solve(hw, events)
+    bullet = sum(a * float(hw.P0(year(x))) for x, a in zip(dates, amt))
+    t, c = flows_after(b, t_exp)
+    option = hw.coupon_bond_option(t_exp, t, c, 100.0, call=True)
+    assert callable_ == pytest.approx(bullet - option, abs=1e-4)
+
+
+def test_second_order_convergence(hw, bond):
+    """Error vs the Jamshidian price falls ~4x each time dx and dt are halved."""
+    b, _ = bond
+    t_exp = year(date(2027, 9, 28))
+    t, c = flows_after(b, t_exp)
+    exact = hw.coupon_bond_option(t_exp, t, c, 100.0, call=True)
+    errs = []
+    for m, dt in [(50, 1 / 12), (100, 1 / 24), (200, 1 / 48)]:
+        errs.append(abs(solve(hw, european_events(b, t_exp, 100.0), grid=Grid(m=m, dt_max=dt)) - exact))
+    orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
+    assert orders.min() > 1.7
+
+
+def test_callable_le_bullet_and_bermudan_ge_european(hw, bond):
+    b, _ = bond
+    callable_ = model_dirty_price(hw, b, 0.0, True)
+    bullet = model_dirty_price(hw, b, 0.0, False)
+    assert callable_ < bullet
+    # the issuer's Bermudan right is worth at least the single first-call European right
+    t_exp = year(date(2027, 9, 28))
+    t, c = flows_after(b, t_exp)
+    euro = hw.coupon_bond_option(t_exp, t, c, 100.0, call=True) / float(hw.P0(year(SETTLEMENT)))
+    assert bullet - callable_ >= euro - 1e-6
+
+
+def test_oas_reprices_market_price(hw, bond):
+    b, p = bond
+    r = solve_oas(hw, b, p["hp_mid"])
+    assert model_dirty_price(hw, b, r.oas_bp / 1e4, True) == pytest.approx(market_dirty_price(b, p["hp_mid"]), abs=1e-6)
+    assert 0 < r.oas_bp < 100
+    assert r.option_value > 0
