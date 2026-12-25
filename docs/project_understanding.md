@@ -7,7 +7,7 @@ OAS
 ├─ ← 市场全价 100.1583       [OAS 的定义：模型价(s) = 市场价]
 ├─ ← 求根器 Brent            [每次求值是一次 PDE；有括号区间、保证收敛、不需要导数]
 └─ ← 模型价 P(s)
-    ├─ ← 债券条款（票息、赎回日程、赎回价）  [决定现金流和行权规则 V = min(V, 赎回价)]
+    ├─ ← 债券条款（票息、赎回日程、赎回价）  [决定现金流和行权规则：通知日取 V = min(V, 赎回支付额的现值)]
     ├─ ← 数值方法 PDE（树、MC+LSM 交叉验证）  [百慕大式赎回，没有闭式解]
     └─ ← HW 模型：a, σ, θ(t)
         ├─ θ(t) ← 初始远期曲线 f(0,t)   [θ 让模型精确复现今天的曲线]
@@ -25,7 +25,7 @@ OAS
 $$
 \begin{aligned}
 \text{Z-spread} &= \text{OAS} + \text{Option Cost} \\
-\text{Mid 99.3805:}\quad 69.3\ \text{bp} &= 23.2\ \text{bp} + 46.0\ \text{bp}
+\text{Mid 99.3805:}\quad 69.3\ \text{bp} &= 23.7\ \text{bp} + 45.6\ \text{bp}
 \end{aligned}
 $$
 
