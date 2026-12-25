@@ -13,11 +13,14 @@ Tag `v1.0-callable-bond` holds the code, data and results for the paper *Pricing
 
 Main result: OAS 23.2 bp at the BVAL mid price (16.8 to 29.6 bp ask to bid), Z-spread 69.3 bp, effective duration 1.67 years.
 
+These are the results at the tag. Later code decides each call on the notice date, 5 business days before the call date as the bond terms require: OAS 23.7 bp (17.2 to 30.0 bp ask to bid), effective duration 1.67 years.
+
 At this tag the discount curve is the SOFR curve, not the Treasury curve described below, and the agency MBS, tree and Monte Carlo parts are not yet implemented.
 
-To reproduce the paper's results:
+To reproduce the paper's results, check out the tag first:
 
 ```bash
+git checkout v1.0-callable-bond
 python -m pip install -e ".[dev]"
 python -m pytest                        # 133 tests
 python scripts/run_callable.py          # curve, calibration, PDE convergence, OAS, risk

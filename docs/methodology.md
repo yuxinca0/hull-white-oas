@@ -80,7 +80,7 @@ The curve is the USD SOFR OIS curve (Bloomberg curve 490). It is built from thre
 | today – 9/15/2027 | 3M SOFR futures Sep26, Dec26, Mar27, Jun27 | 100 − settlement price − convexity adjustment |
 | 1Y – 50Y | SOFR OIS par swaps 1Y, 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y | Mid par rate |
 
-**The short end steps on FOMC days.** The expected overnight rate can only change when the FOMC changes the policy rate, so the short-end knots are placed on the days FOMC rate decisions take effect (the day after each decision), not at the instrument maturities. Linear interpolation in $TR$ between these knots gives a forward curve that is constant between meetings and jumps only on FOMC days, as in the notes' Ch. 12 timeline (step function, then spline).
+**The short end steps on FOMC days.** The curve assumes that the expected overnight rate changes only on the days FOMC rate decisions take effect. This is a modelling assumption: realized SOFR also moves between meetings, for example with repo funding conditions at month end. The short-end knots are therefore placed on those days (the day after each decision), not at the instrument maturities. Linear interpolation in $TR$ between these knots gives a forward curve that is constant between meetings and jumps only on FOMC days, as in the notes' Ch. 12 timeline (step function, then spline).
 
 **Why the 11M swap is dropped.** The FOMC meeting of October 26–27, 2027 will not announce a policy decision: the Federal Reserve set it aside for a review of monetary policy strategy (revised 2027 schedule, press release of November 12, 2026). The next rate decision after September 15, 2027 is therefore November 17, 2027, so the expected overnight rate is constant from 9/16 to 11/18/2027, and the curve has a single unknown forward on that segment. The 11M swap (ends 10/25/2027) and the 1Y swap (ends 11/26/2027) both fall almost entirely in it. Two quotes cannot both be fitted exactly with one unknown, unless an extra knot is added at a date with no FOMC decision. Section vi shows that every such extra knot creates a spurious forward spike or dip. The 1Y swap is kept, because it is the benchmark tenor and more liquid than 11M, and the 11M swap is dropped. Every forward jump in the short end then falls on an FOMC decision day.
 
@@ -407,6 +407,77 @@ The test knots in `tests/test_interpolation.py` use 14 Treasury tenors with simp
 
 *Sections on the PDE and its diagnostics to be written.*
 
+### Call decision and notice period
+
+#### i. Purpose
+
+Value the issuer's call on the date the decision is actually made. The bond terms require at least 5 business days' notice, so the issuer decides before the call date, not on it.
+
+#### ii. Overview
+
+For a call date $t_c$ the PDE applies the call condition on the notice date $t_n$, 5 business days earlier. The issuer compares the value of leaving the bond outstanding with the value of a called bond, which is a certain payment at $t_c$. Between $t_n$ and $t_c$ nothing is left to decide.
+
+#### iii. Data
+
+`call_notice_business_days` = 5 for all four bonds, from the Bloomberg DES Schedules pages (screenshots 29, 32, 41, 44: "minimum 5 business days notice"). Business days follow the Federal Reserve calendar in `hwoas.dates`.
+
+#### iv. Specification
+
+- `CallableBond.notice_days`; `CallableBond.notice_date(t_c)` moves that many business days back from the unadjusted call date.
+- `pricing.pde.issuer_call_notice` applies, at $t_n$,
+
+$$
+\begin{aligned}
+V(t_n^-, x) &= \min\left(V(t_n^+, x),\; K\,P(t_n, t_c \mid x)\,e^{-s(t_c - t_n)}\right)
+\end{aligned}
+$$
+
+- $K$ is everything a called bond pays at $t_c$: 100 plus the coupon on a coupon date, or plus accrued interest otherwise. $V(t_n^+, x)$ already contains the coupon paid at $t_c$. $P(t_n,t_c\mid x)$ is the Hull-White closed form and $s$ is the OAS.
+- `notice_days = 0` applies $V = \text{coupon} + \min(V, K')$ on the call date itself ($K'$ excludes the coupon), the rule used at tag `v1.0-callable-bond`.
+- The condition has a kink, so cell averaging and the Rannacher steps apply on the notice date.
+- `results/call_boundary.csv` gives the critical short rate on each notice date, with the OAS (`r_star_pct`) and without it (`r_star_ex_oas_pct`).
+
+Results (BVAL mid, $\sigma$ = 121.75 bp):
+
+| | Decision on the call date (v1.0) | 5 business days' notice |
+|---|---|---|
+| OAS (bp) | 23.24 | 23.70 |
+| Option cost (bp) | 46.05 | 45.59 |
+| Option value (per 100) | 1.240 | 1.227 |
+| Effective duration (years) | 1.670 | 1.672 |
+| Effective convexity | −51.3 | −51.7 |
+| First critical short rate, without OAS | 4.21% on 9/28/2027 | 4.21% on 9/21/2027 |
+
+#### v. Rationale
+
+- **Follows the contract.** With notice, the issuer decides on less information, so the option is worth less and the OAS is higher at the same price.
+- **Minimum notice is the right date.** The terms allow earlier notice, but waiting until the last permitted date never costs the issuer anything, because it only adds information.
+- **Established method.** d'Halluin, Forsyth, Vetzal and Labahn (2001) also take the smaller of the two values on the notice date, with the call price plus coupon discounted from the call date. They obtain the discount factor from the PDE; here the Hull-White closed form gives it directly, with no extra solve.
+- **Discounting includes the spread.** Both sides of the comparison are obligations of the same issuer, so both are discounted at the short rate plus $s$.
+
+#### vi. Alternatives
+
+| Alternative | Status |
+|---|---|
+| Decide on the call date (ignore notice) | Used until 2026-12-25; OAS 0.46 bp lower. Still available with `notice_days = 0` |
+| Discount factor over the notice period from a second PDE solve | Not needed: closed form available in Hull-White |
+| 10 business days' notice | Sensitivity only: OAS 24.16 bp |
+
+#### vii. Assumptions and Limitations
+
+- The issuer always gives notice on the last permitted date and calls whenever that is cheaper on the model. Refinancing costs and slower or partial calls are not modelled.
+- Call payments are placed on the unadjusted call date, also when it is not a business day.
+- The calibration is unchanged: each co-terminal swaption still expires on the call date, not on the notice date.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| One call date with notice vs closed form (Jamshidian split into zero-coupon exchange options) | $1.4 \times 10^{-5}$ per 100 on the production grid; error ratio above 3 per grid halving | `test_one_call_date_with_notice_matches_closed_form` |
+| Notice dates of the 8 calls (12/20/2028 skips Christmas) | Exact | `test_notice_dates`, `test_subtract_business_days` |
+| `notice_days = 0` gives the v1.0 OAS, 23.2374 bp | To $2 \times 10^{-3}$ bp | `test_zero_notice_reproduces_v1_oas` |
+| OAS rises with notice of 0, 5 and 10 business days | Holds | `test_oas_rises_with_notice` |
+
 ### OAS root finding
 
 #### i. Purpose
@@ -441,7 +512,7 @@ The market dirty price is BVAL mid 99.3805 plus accrued interest, 100.1583 per 1
 |---|---|
 | Bisection | Same guarantee, but about 36 PDE solves for the same tolerance |
 | Newton / secant | Fast, but no bracket, so no convergence guarantee; Newton needs $\partial P/\partial s$ |
-| Illinois (regula falsi with halving) | Used until 2026-12-18; kept in `roots.py` and as a test benchmark. Same OAS to $3 \times 10^{-9}$ bp, also 9 PDE solves; less common in production libraries |
+| Illinois (regula falsi with halving) | Used until 2026-12-18, removed 2026-12-19. Same OAS to $3 \times 10^{-9}$ bp, also 9 PDE solves; less common in production libraries |
 | `scipy.optimize.brentq` | Test benchmark only |
 
 #### vii. Assumptions and Limitations
@@ -458,7 +529,7 @@ The market dirty price is BVAL mid 99.3805 plus accrued interest, 100.1583 per 1
 | Root at an end point; reversed bracket | Exact; same root | `test_brent_root_at_end_point`, `test_brent_bracket_order_does_not_matter` |
 | Same signs at both ends | `ValueError` | `test_brent_same_sign_raises` |
 | Error within $x_{tol}$ for $x_{tol} = 10^{-4}, 10^{-8}, 10^{-12}$ | Holds | `test_brent_xtol_is_respected` |
-| OAS by Brent vs Illinois (coarse grid) | Agree to $10^{-6}$ bp | `test_oas_brent_agrees_with_illinois` |
+| OAS by Brent vs `scipy.optimize.brentq` (coarse grid) | Agree to $10^{-6}$ bp | `test_oas_brent_agrees_with_brentq` |
 | Model price at the OAS = market price | To $10^{-6}$ | `test_oas_reprices_market_price` |
 
 ### Duration: street convention vs model
@@ -481,7 +552,7 @@ Show what the model adds to risk measurement: compare the effective duration fro
 - Redemption on a call date: coupons paid up to that date plus par, plus accrued interest when the call date is off the coupon cycle (12/28 and 6/28 dates).
 - Yield to worst: the lowest yield over all 8 call dates and maturity.
 - Effective duration: $D_{\text{eff}} = (P_{-} - P_{+})/(2\,\Delta y\,P_0)$, $\Delta y = 25$ bp.
-- Outputs `results/duration_comparison.csv`, `figures/duration_comparison.png` (the yield-to-worst jump is placed where the interpolated PDE price crosses par clean, −39.7 bp).
+- Outputs `results/duration_comparison.csv`, `figures/duration_comparison.png` (the yield-to-worst jump is placed where the interpolated PDE price crosses par clean, −39.6 bp).
 
 Results (years):
 
@@ -490,7 +561,7 @@ Results (years):
 | −100 | 1.18 | 0.82 (first call) | 2.61 | 0.82 |
 | −50 | 1.41 | 0.81 (first call) | 2.60 | 0.81 |
 | 0 (today) | 1.67 | 2.60 (maturity) | 2.60 | 0.81 |
-| +100 | 2.16 | 2.59 (maturity) | 2.59 | 0.80 |
+| +100 | 2.17 | 2.59 (maturity) | 2.59 | 0.80 |
 
 #### v. Rationale
 
@@ -503,13 +574,13 @@ Results (years):
 | Alternative | Status |
 |---|---|
 | Bloomberg YAS yield-to-worst duration as a benchmark | Not in the screenshot set; computed here from the street-convention formula |
-| Effective duration from a finer shift grid | The ±25 bp central difference matches `risk_deep_dive.csv` (1.670); a finer grid would only move the curve slightly |
+| Effective duration from a finer shift grid | The ±25 bp central difference matches `risk_deep_dive.csv` (1.672); a finer grid would only move the curve slightly |
 
 #### vii. Assumptions and Limitations
 
 - Parallel shifts only; the model price stands in for the market price at each shift.
 - Street convention here uses 30/360 periods from settlement and fractional-period compounding; Bloomberg's exact yield conventions may differ slightly.
-- Durations by yield (street) and by zero-curve shift (model) are measured against different rates; for the no-call bond at its model price (101.40) the two give 2.61 by yield and 2.67 by curve shift, so the comparison is accurate to about 0.06 years.
+- Durations by yield (street) and by zero-curve shift (model) are measured against different rates; for the no-call bond at its model price (101.39) the two give 2.61 by yield and 2.67 by curve shift, so the comparison is accurate to about 0.06 years.
 
 #### viii. Testing
 
@@ -553,14 +624,14 @@ Results (bp, mid price):
 
 | Bond | Mid price | OAS (ask–bid) | Option cost | Z-spread |
 |---|---|---|---|---|
-| FHLB 5 09/28/29 | 99.3805 | 23.2 (16.8–29.6) | 46.0 | 69.3 |
-| FHLB 4½ 08/27/29 | 98.270 | 37.5 (31.8–43.1) | 26.3 | 63.7 |
-| FHLB 5.22 08/29/29 | 99.686 | 28.2 (23.0–33.3) | 51.6 | 79.8 |
-| FHLB 5 06/29/29 | 99.3815 | 30.3 (24.7–35.8) | 40.8 | 71.1 |
+| FHLB 5 09/28/29 | 99.3805 | 23.7 (17.2–30.0) | 45.6 | 69.3 |
+| FHLB 4½ 08/27/29 | 98.270 | 37.9 (32.2–43.5) | 25.9 | 63.7 |
+| FHLB 5.22 08/29/29 | 99.686 | 28.7 (23.5–33.7) | 51.1 | 79.8 |
+| FHLB 5 06/29/29 | 99.3815 | 30.7 (25.2–36.2) | 40.4 | 71.1 |
 
 #### v. Rationale
 
-- The OAS removes the value of the call, so it is the spread that can be compared across bonds with different coupons and call schedules; the Z-spread mixes credit and liquidity with option value (Z-spread minus OAS ranges from 26 to 52 bp here).
+- The OAS removes the value of the call, so it is the spread that can be compared across bonds with different coupons and call schedules; the Z-spread mixes credit and liquidity with option value (Z-spread minus OAS ranges from 26 to 51 bp here).
 - Same issuer, same structure (quarterly Bermudan after one year) and maturities within 3 months keep the comparison close to like-for-like, using data already in the project.
 - The option cost moves with coupon and call schedule as expected: lowest for the 4½% bond (price 98.27, the call is out of the money), highest for the 5.22% bond.
 
@@ -576,7 +647,7 @@ Results (bp, mid price):
 
 - One $\sigma$ for all four bonds, calibrated to the deep-dive bond's call dates; the peers' call dates differ by 1–3 months. The $\sigma$ sensitivity of the deep-dive OAS (error budget) shows the size of this effect: a change in $\sigma$ moves each bond's OAS and option cost in opposite directions by the same amount.
 - The model uses at-the-money normal vols. The 4½% bond's call is further out of the money, so a volatility skew would change its option cost more than the others'. Part of its higher OAS may reflect this.
-- BVAL bid/ask are evaluated prices, not trades. At mid the deep-dive bond has the lowest OAS (5.0–14.3 bp below the peers), but its ask–bid OAS range overlaps those of 5.22 08/29/29 and 5 06/29/29; only the gap to the 4½% bond is larger than the bid–ask range.
+- BVAL bid/ask are evaluated prices, not trades. At mid the deep-dive bond has the lowest OAS (5.0–14.2 bp below the peers), but its ask–bid OAS range overlaps those of 5.22 08/29/29 and 5 06/29/29; only the gap to the 4½% bond is larger than the bid–ask range.
 - Issue sizes differ (45–106.5 USD mm); liquidity is not modelled.
 - The short final coupon is computed with 30/360 accrual from the last regular date; the Bloomberg Coupons page was not captured to confirm it.
 
@@ -599,6 +670,9 @@ Results (bp, mid price):
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-25 | III Call decision | The call is decided on the notice date, 5 business days before each call date (`CallableBond.notice_days`, `pde.issuer_call_notice`, `dates.subtract_business_days`); `call_notice_business_days` added to both FHLB data files; `bond_events` now takes the model and the spread. `results/call_boundary.csv` is on notice dates and also gives the boundary without the OAS. All Part III results and figures recomputed | The terms require at least 5 business days' notice. At mid: OAS 23.24 → 23.70 bp, option cost 46.05 → 45.59 bp, effective duration 1.670 → 1.672. Peers' OAS rise by 0.37–0.47 bp and the deep-dive bond stays the lowest of the four |
+| 2026-12-25 | 1.2 Bootstrap | Section ii: constant expected overnight rate between FOMC effective days is stated as an assumption | The earlier wording said the rate can only change with the FOMC; no numbers change |
+| 2026-12-19 | III OAS root finding | Removed `illinois` from `numerics/roots.py`. `test_oas_brent_agrees_with_illinois` replaced by `test_oas_brent_agrees_with_brentq` (`scipy.optimize.brentq` on the same coarse-grid OAS problem); the Illinois checks in `test_hull_white.py::test_root_finders` removed | Illinois was no longer used by production code; keep `roots.py` to the solvers in use (Newton for Jamshidian, Brent for OAS, Z-spread and yields). The library benchmark follows the project rule for test baselines |
 | 2026-12-18 | III PDE (diagnostics, figure) | `scripts/make_figures.py order` draws `figures/pde_convergence_order.png`: observed order $p = \log_2$(ratio of successive errors) per grid halving for the five variants (option and callable), read from `results/pde_convergence_ablation.csv`; cell colour $|p - 2|$. Replaces the log-log line plot on the convergence slide; no numbers change | Easier to read than ten lines on two log-log panels: the final scheme gives $p$ = 1.93–2.02 (option) and 1.99–2.02 (callable); with one fix or none $p$ ranges from −2.2 to 8.8; implicit Euler tends to 1 |
 | 2026-12-18 | III Duration (convention vs model) | New `pricing/conventions.py` (street-convention yield to maturity / call / worst and modified duration); `scripts/duration_comparison.py` writes `results/duration_comparison.csv` and `figures/duration_comparison.png`; `tests/test_conventions.py` | Replace the price-vs-shift figure on the risk slide with evidence of what the model adds: today yield-to-worst duration is 2.60 (maturity) vs model effective 1.67; yield to worst jumps to 0.81 when the clean price crosses par (about −40 bp), the model moves smoothly |
 | 2026-12-18 | III Peer relative value | New `data/raw/bloomberg/fhlb_peers_2026-11-23.csv` (3 FHLB callables, screenshots 31–33, 40–45), `load_peers` and `semiannual_dates` in `pricing/bonds.py`; `CallableBond.cashflows` now computes each coupon by 30/360 accrual (supports a short final coupon; deep-dive cash flows unchanged); `scripts/peer_oas.py` writes `results/peer_oas.csv` and `figures/peer_spreads.png`; `tests/test_peers.py` | Put the OAS in context. At mid, OAS 23.2 bp vs 28.2 (5.22 08/29/29), 30.3 (5 06/29/29), 37.5 (4½ 08/27/29); option cost 46.0 vs 51.6, 40.8, 26.3. Common $\sigma$ = 121.75 bp |
@@ -618,6 +692,7 @@ Results (bp, mid price):
 - QuantLib, `ql/experimental/callablebonds/callablebond.cpp` (`CallableBond::OAS` uses the `Brent` solver). https://github.com/lballabio/QuantLib
 - Rannacher, R. (1984). Finite element solution of diffusion problems with irregular data. *Numerische Mathematik*, 43, 309–327. (Damping steps after a non-smooth payoff.)
 - Pooley, D., Vetzal, K. and Forsyth, P. (2003). Convergence remedies for non-smooth payoffs in option pricing. *Journal of Computational Finance*, 6(4), 25–40. (Cell averaging and Rannacher smoothing.)
+- d'Halluin, Y., Forsyth, P., Vetzal, K. and Labahn, G. (2001). A numerical PDE approach for pricing callable bonds. *Applied Mathematical Finance*, 8(1), 49–77. (Call condition on the notice date.)
 - FixedIncome2025 course notes, Ch. 18 "Finite Difference Method" (Crank–Nicolson, Thomas algorithm).
 - FixedIncome2025 course notes, Ch. 5 "Curve Interpolation". https://fixedincome2025.readthedocs.io
 - Numerical analysis course lecture notes: LU and Cholesky decomposition (09/17); interpolating polynomials, Lagrange and Newton forms (10/01); finite-difference methods and solving $Ax = b$ (Lecture 10); B-splines (10/29).

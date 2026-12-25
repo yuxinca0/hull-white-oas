@@ -5,10 +5,13 @@ flows; European option on the coupon bond = Jamshidian closed form; a bond with 
 date = bullet - that option. Convergence: errors fall at second order under grid refinement.
 """
 
+from dataclasses import replace
 from datetime import date
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
+from scipy.special import ndtr
 
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs, year
@@ -92,6 +95,50 @@ def test_one_call_date_equals_bullet_minus_call_option(hw, bond):
     t, c = flows_after(b, t_exp)
     option = hw.coupon_bond_option(t_exp, t, c, 100.0, call=True)
     assert callable_ == pytest.approx(bullet - option, abs=1e-4)
+
+
+def test_one_call_date_with_notice_matches_closed_form(hw, bond):
+    """One call date t_c decided at t_n < t_c. The issuer holds an option, expiry t_n, to exchange 100 paid at
+    t_c for the later flows. P(t_n,t_i|x) / P(t_n,t_c|x) falls in x, so Jamshidian's split applies: calls on
+    P(.,t_i) struck at K_i units of P(.,t_c), each priced by Black's formula."""
+    b = replace(bond[0], call_dates=[date(2027, 9, 28)])
+    tn, tc = year(date(2027, 9, 21)), year(date(2027, 9, 28))
+    t, c = flows_after(b, tc)
+    ratio = lambda x: hw.zcb(tn, t, x) / hw.zcb(tn, tc, x)
+    K = ratio(brentq(lambda x: c @ ratio(x) - 100.0, -0.2, 0.2, xtol=1e-14))
+    sd = np.sqrt(hw.y(tn)) * (hw.G(tn, t) - hw.G(tn, tc))
+    P, Pc = hw.P0(t), float(hw.P0(tc))
+    h = np.log(P / (K * Pc)) / sd + 0.5 * sd
+    option = float(c @ (P * ndtr(h) - K * Pc * ndtr(h - sd)))
+    dates, amt = b.cashflows()
+    bullet = sum(a * float(hw.P0(year(d))) for d, a in zip(dates, amt))
+    errs = [abs(solve(hw, bond_events(hw, b, 0.0), grid=g) - (bullet - option))
+            for g in (Grid(m=100, dt_max=1 / 24), Grid(m=200, dt_max=1 / 48), Grid())]
+    assert errs[-1] < 1e-4
+    assert errs[0] / errs[1] > 3                       # about 4 at second order
+
+
+def test_notice_dates(bond):
+    b, _ = bond
+    assert b.notice_days == 5
+    assert [b.notice_date(d) for d in b.call_dates] == [
+        date(2027, 9, 21), date(2027, 12, 21), date(2028, 3, 21), date(2028, 6, 21),
+        date(2028, 9, 21), date(2028, 12, 20), date(2029, 3, 21), date(2029, 6, 21)]
+
+
+def test_zero_notice_reproduces_v1_oas(hw, bond):
+    """notice_days = 0 is the call-date decision of tag v1.0-callable-bond (23.2374 bp at sigma 121.754 bp)."""
+    b, p = bond
+    m = HullWhite(hw.curve, A, 0.01217540)
+    assert solve_oas(m, replace(b, notice_days=0), p["hp_mid"]).oas_bp == pytest.approx(23.2374, abs=2e-3)
+
+
+def test_oas_rises_with_notice(hw, bond):
+    """Longer notice = the issuer decides with less information, so the option is worth less."""
+    b, p = bond
+    g = Grid(m=200, dt_max=2 / 365)
+    oas = [solve_oas(hw, replace(b, notice_days=n), p["hp_mid"], g).oas_bp for n in (0, 5, 10)]
+    assert oas[0] < oas[1] < oas[2]
 
 
 def test_second_order_convergence(hw, bond):

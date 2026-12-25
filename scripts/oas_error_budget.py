@@ -1,6 +1,6 @@
 """Numerical error budget for the OAS of FHLB 5 09/28/29 (data of 2026-11-23).
 
-Question: how much of the OAS (23.24 bp at the BVAL mid) is numerical error, and how does it
+Question: how much of the OAS (23.70 bp at the BVAL mid) is numerical error, and how does it
 compare with the model and market uncertainty?
 
 Stages (each fits in one short run; results are cached in results/):

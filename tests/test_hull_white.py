@@ -16,7 +16,7 @@ from hwoas.curve.sofr_curve import formal_inputs
 from hwoas.marketdata.vols import atm_normal_vol, read_vcub
 from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
-from hwoas.numerics.roots import illinois, newton_1d
+from hwoas.numerics.roots import newton_1d
 
 CALLS = [date(2027, 9, 28), date(2027, 12, 28), date(2028, 3, 28), date(2028, 6, 28),
          date(2028, 9, 28), date(2028, 12, 28), date(2029, 3, 28), date(2029, 6, 28)]
@@ -91,6 +91,3 @@ def test_root_finders():
     f = lambda x: x ** 3 - 2 * x - 5
     r = 2.0945514815423265
     assert newton_1d(f, lambda x: 3 * x * x - 2, 2.0) == pytest.approx(r, abs=1e-14)
-    assert illinois(f, 2.0, 3.0) == pytest.approx(r, abs=1e-11)
-    with pytest.raises(ValueError):
-        illinois(f, 3.0, 4.0)

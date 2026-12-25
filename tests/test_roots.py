@@ -8,7 +8,7 @@ from scipy.optimize import brentq
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs
 from hwoas.model.hull_white import HullWhite
-from hwoas.numerics.roots import brent, illinois
+from hwoas.numerics.roots import brent
 from hwoas.pricing.bonds import load_deep_dive
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price
 from hwoas.pricing.pde import Grid
@@ -57,7 +57,7 @@ def test_brent_xtol_is_respected():
         assert abs(brent(f, -5.0, 5.0, xtol=xtol) - math.log(3.0)) <= xtol
 
 
-def test_oas_brent_agrees_with_illinois():
+def test_oas_brent_agrees_with_brentq():
     ci = formal_inputs()
     curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
     hw = HullWhite(curve, 0.03, 0.012175)
@@ -66,5 +66,5 @@ def test_oas_brent_agrees_with_illinois():
     g = Grid(m=100, dt_max=4 / 365)                           # coarse grid: same root problem, faster
     g_fn = lambda s: model_dirty_price(hw, bond, s, True, g) - target
     s_brent = brent(g_fn, -0.02, 0.05, xtol=1e-12)
-    s_ill = illinois(g_fn, -0.02, 0.05, tol=1e-11)
-    assert 1e4 * abs(s_brent - s_ill) < 1e-6                  # bp
+    s_ref = brentq(g_fn, -0.02, 0.05, xtol=1e-12)
+    assert 1e4 * abs(s_brent - s_ref) < 1e-6                  # bp

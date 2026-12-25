@@ -25,6 +25,7 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 | V2 | Bootstrap | Notes Ch. 12 futures with FOMC steps: $f_1 = 3.889\%$, $f_2$–$f_4$ | $f_1$ exact; $f_2$–$f_4$ within 0.004 bp (notes round $f_1$ first; with $f_1 = 3.889\%$ all digits match) | $5 \times 10^{-7}$ | Pass | `tests/test_bootstrap.py` |
 | V2 | Bootstrap | Sep26 contract: realized SOFR + 96.0650 → stub rate, $P(12/16)$ | 3.98831% (Bloomberg 3.98829%); 0.997458 | $3 \times 10^{-7}$ | Pass | `tests/test_instruments.py` |
 | V2 | Tree, PDE | Non-callable bond price vs closed form | — | TBD | Pending | — |
+| V2 | PDE | One call date with 5 business days' notice vs closed form (per 100) | $1.4 \times 10^{-5}$ | $10^{-4}$ | Pass | `tests/test_pde.py` |
 | V2 | Calibration | Recover known $\sigma$ from synthetic swaption quotes | — | TBD | Pending | — |
 | V3 | Bootstrap | Max repricing error of the 22 curve instruments (formal curve) | $1.7 \times 10^{-16}$ | $10^{-12}$ | Pass | `tests/test_bootstrap.py` |
 | V3 | Curve | Minimum forward rate, 0–50Y | 2.52% (near 50Y) | > 0 | Pass | `tests/test_bootstrap.py` |

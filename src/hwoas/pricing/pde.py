@@ -8,7 +8,7 @@ Discretization:
 - Uniform x grid on [-L, L], L = n_sd * sqrt(y(T)) (the std. dev. of x at the last date);
   central differences; at both edges V_xx = 0 (V linear), substituted into the first and
   last interior rows so the system stays tridiagonal.
-- Time: nodes at every event date (cash flow, call, option expiry), equal steps of at most
+- Time: nodes at every event date (cash flow, call decision, option expiry), equal steps of at most
   dt_max in between; Crank-Nicolson (theta = 1/2). y(t) is taken at the step midpoint; f(0,t)
   enters as its exact average over the step, (ln P(0,t_lo) - ln P(0,t_hi)) / dt, because f
   jumps on FOMC days, which are not time nodes.
@@ -32,10 +32,12 @@ from hwoas.numerics.linalg import solve_tridiagonal
 
 @dataclass
 class Event:
-    """At time t (backward): V(t-) = apply(V(t+), x). `kink` triggers Rannacher steps."""
+    """At time t (backward): V(t-) = apply(V(t+), x). `kink` triggers Rannacher steps.
+    `called(x)`, for issuer calls only: value at t of the called bond, compared with V(t+)."""
     t: float
     apply: Callable[[np.ndarray, np.ndarray], np.ndarray]
     kink: bool = False
+    called: Callable[[np.ndarray], np.ndarray] | None = None
 
 
 def cashflow(t: float, amount: float) -> Event:
@@ -44,7 +46,18 @@ def cashflow(t: float, amount: float) -> Event:
 
 def issuer_call(t: float, strike: float, coupon: float = 0.0) -> Event:
     """Issuer may redeem at `strike` (after paying `coupon` on that date): V = coupon + min(V, strike)."""
-    return Event(t, lambda V, x: coupon + np.minimum(V, strike), kink=True)
+    return Event(t, lambda V, x: coupon + np.minimum(V, strike), kink=True,
+                 called=lambda x: np.full_like(x, strike))
+
+
+def issuer_call_notice(t_notice: float, t_call: float, redemption: float, model, spread: float) -> Event:
+    """Issuer decides at t_notice whether to redeem at t_call: V = min(V, redemption * D(x)), with
+    D(x) = P(t_notice, t_call | x) exp(-spread (t_call - t_notice)). `redemption` is everything a called
+    bond pays on t_call (call price plus coupon or accrued interest); V already holds that date's coupon."""
+    def called(x):
+        return redemption * model.zcb(t_notice, t_call, x) * np.exp(-spread * (t_call - t_notice))
+
+    return Event(t_notice, lambda V, x: np.minimum(V, called(x)), kink=True, called=called)
 
 
 @dataclass

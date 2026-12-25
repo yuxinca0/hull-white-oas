@@ -1,9 +1,9 @@
 type,source,oas_uncertainty_bp,how,oas_low_bp,oas_high_bp,oas_base_bp,dp_ds_per_bp
-numerical,"PDE discretization (direct, Richardson)",0.0231465,|OAS(m=400) - OAS(m=800)| x 4/3,23.2374,23.2606,23.2374,-0.0167569
-numerical,PDE discretization (price error / dP/ds),0.0231387,|-3.88e-04| / 0.0168 per bp,,,23.2374,-0.0167569
-numerical,Root-finding tolerance (Brent),1e-08,xtol = 1e-12 in s = 1e-8 bp,23.2374,23.2374,23.2374,-0.0167569
-numerical,Domain truncation (n_sd 6 -> 9),1.14007e-11,OAS at n_sd = 3 / 4.5 / 6 / 7.5 / 9: 23.237318 / 23.237432 / 23.237432 / 23.237432 / 23.237432 bp,23.2374,23.2374,23.2374,-0.0167569
-model,a = 0.01 to 0.05 (sigma recalibrated),0.297259,OAS 23.54 to 22.94 bp; half range,22.9406,23.5351,23.2374,-0.0167569
-model,sigma +- calibration RMSE (1.13 bp),0.545966,OAS 23.78 to 22.69 bp; half range,22.6913,23.7832,23.2374,-0.0167569
-market,BVAL bid/ask price,6.41678,OAS 29.59 (bid) to 16.76 (ask) bp; half range,16.7574,29.591,23.2374,-0.0167569
-model,sigma +- 20% (stress),11.7672,OAS 34.90 to 11.37 bp; half range,11.3693,34.9036,23.2374,-0.0167569
+numerical,"PDE discretization (direct, Richardson)",0.0232565,|OAS(m=400) - OAS(m=800)| x 4/3,23.6962,23.7195,23.6962,-0.0167819
+numerical,PDE discretization (price error / dP/ds),0.0232553,|-3.90e-04| / 0.0168 per bp,,,23.6962,-0.0167819
+numerical,Root-finding tolerance (Brent),1e-08,xtol = 1e-12 in s = 1e-8 bp,23.6962,23.6962,23.6962,-0.0167819
+numerical,Domain truncation (n_sd 6 -> 9),7.59925e-12,OAS at n_sd = 3 / 4.5 / 6 / 7.5 / 9: 23.696111 / 23.696225 / 23.696225 / 23.696225 / 23.696225 bp,23.6962,23.6962,23.6962,-0.0167819
+model,a = 0.01 to 0.05 (sigma recalibrated),0.282272,OAS 23.98 to 23.41 bp; half range,23.4145,23.9791,23.6962,-0.0167819
+model,sigma +- calibration RMSE (1.13 bp),0.541098,OAS 24.24 to 23.15 bp; half range,23.1549,24.2371,23.6962,-0.0167819
+market,BVAL bid/ask price,6.40724,OAS 30.04 (bid) to 17.23 (ask) bp; half range,17.2255,30.0399,23.6962,-0.0167819
+model,sigma +- 20% (stress),11.662,OAS 35.26 to 11.93 bp; half range,11.9331,35.2571,23.6962,-0.0167819

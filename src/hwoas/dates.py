@@ -82,6 +82,17 @@ def add_business_days(d: date, n: int) -> date:
     return d
 
 
+def subtract_business_days(d: date, n: int) -> date:
+    """Move n business days back (n >= 0); d itself need not be a business day."""
+    if n < 0:
+        raise ValueError("n must be non-negative")
+    while n > 0:
+        d -= timedelta(days=1)
+        if is_business_day(d):
+            n -= 1
+    return d
+
+
 def add_months(d: date, months: int) -> date:
     """Same day of month, clipped to the month end."""
     m = d.month - 1 + months

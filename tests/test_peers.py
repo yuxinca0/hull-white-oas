@@ -23,6 +23,7 @@ def test_peer_terms_loaded():
     assert [b.name for b, _ in PEERS] == ["FHLB 4.5 08/27/29", "FHLB 5.22 08/29/29", "FHLB 5 06/29/29"]
     for b, px in PEERS:
         assert px["bid"] < px["mid"] < px["ask"]
+        assert b.notice_days == 5
         assert len(b.call_dates) >= 7 and b.call_dates[-1] < b.coupon_dates[-1]
 
 

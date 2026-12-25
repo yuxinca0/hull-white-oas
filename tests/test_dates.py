@@ -6,7 +6,7 @@ import pytest
 
 from hwoas.curve.sofr_curve import replication_inputs
 from hwoas.dates import (act360, add_business_days, fd_holidays, is_business_day, modified_following,
-                         swap_schedule)
+                         subtract_business_days, swap_schedule)
 from hwoas.marketdata import sofr as md
 
 EFFECTIVE = date(2026, 11, 25)
@@ -20,6 +20,15 @@ def test_holidays_2026_2027():
     assert date(2026, 12, 25) in h26
     assert date(2027, 11, 25) in h27          # Thanksgiving: 1Y swap rolls to 11/26
     assert date(2027, 6, 18) not in h27       # Juneteenth on Saturday is not observed (Fed)
+
+
+def test_subtract_business_days():
+    assert subtract_business_days(date(2027, 9, 28), 5) == date(2027, 9, 21)     # no holiday
+    assert subtract_business_days(date(2028, 12, 28), 5) == date(2028, 12, 20)   # skips Christmas (Monday)
+    assert subtract_business_days(date(2027, 11, 27), 5) == date(2027, 11, 19)   # from a Saturday, skips Thanksgiving
+    assert subtract_business_days(date(2027, 9, 28), 0) == date(2027, 9, 28)
+    with pytest.raises(ValueError):
+        subtract_business_days(date(2027, 9, 28), -1)
 
 
 def test_spot_date_and_rolls():

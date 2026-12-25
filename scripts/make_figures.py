@@ -3,7 +3,7 @@
 Outputs (figures/ and results/):
 1. vcub_calibration_targets.png       VCUB ATM normal vol surface with the 8 co-terminal swaptions marked.
 2. pde_value_surface.png               Callable bond value V(t, r) from the PDE, with the issuer's call
-                                       boundary r*(t) on every call date  (+ results/call_boundary.csv).
+                                       boundary r*(t) on every notice date  (+ results/call_boundary.csv).
 3. pde_convergence_ablation.png        2x2 ablation (smoothing on/off x exact f on/off) plus implicit Euler:
                                        left, European option error vs the closed form; right, callable bond
                                        change between successive grids  (+ results/pde_convergence_ablation.csv).
@@ -172,15 +172,13 @@ def fig_value_surface(hw, bond, s):
         if kind == "step" and (not snaps or snaps[-1][0] - t >= 7 / 365):
             snaps.append((t, V.copy()))
         if kind == "call":
-            coupon = float(ev.apply(np.array([0.0]), np.array([0.0]))[0])
-            strike = float(ev.apply(np.array([1e12]), np.array([0.0]))[0]) - coupon
-            # V decreases in x; the issuer calls where continuation > strike, i.e. x below x*
-            d = V - strike
+            # the issuer calls where continuation > value of the called bond, i.e. x below x*
+            d = V - ev.called(x)
             k = np.where((d[:-1] > 0) & (d[1:] <= 0))[0]
             xs = float(x[k[0]] - d[k[0]] * (x[k[0] + 1] - x[k[0]]) / (d[k[0] + 1] - d[k[0]])) if len(k) else np.nan
-            calls.append((t, strike, xs))
+            calls.append((t, xs))
 
-    pde_variant(hw, bond_events(bond, True), s, Grid(), True, rec)
+    pde_variant(hw, bond_events(hw, bond, s), s, Grid(), True, rec)
     x = np.linspace(-Grid().n_sd * np.sqrt(hw.y(snaps[0][0])), Grid().n_sd * np.sqrt(hw.y(snaps[0][0])), Grid().m + 1)
     snaps = snaps[::-1]
     t = np.array([a for a, _ in snaps])
@@ -188,18 +186,21 @@ def fig_value_surface(hw, bond, s):
     f = np.array([float(hw.f0(tt)) for tt in t])
     R = 100 * (x[None, :] + f[:, None] + s)            # short rate incl. OAS, %
     Tm = np.repeat(t[:, None], len(x), axis=1)
-    cb = pd.DataFrame([{"call_date_years": tc, "strike": k, "x_star": xs,
-                        "r_star_pct": 100 * (xs + float(hw.f0(tc)) + s)} for tc, k, xs in calls])
+    # decisions are recorded backward in time: last call date first
+    cb = pd.DataFrame([{"call_date": cd, "notice_date": bond.notice_date(cd), "notice_years": tn, "x_star": xs,
+                        "r_star_pct": 100 * (xs + float(hw.f0(tn)) + s),
+                        "r_star_ex_oas_pct": 100 * (xs + float(hw.f0(tn)))}
+                       for cd, (tn, xs) in zip(reversed(bond.call_dates), calls, strict=True)])
     cb.to_csv(RES / "call_boundary.csv", index=False, float_format="%.4f")
     with figure(figsize=(7.6, 4.4)) as fig:
         ax = fig.add_subplot(111)
         mask = (R > -1) & (R < 10)
         Vp = np.where(mask, Vm, np.nan)
         pc = ax.pcolormesh(Tm, R, Vp, cmap="Blues", shading="gouraud", vmin=95, vmax=106)
-        ax.plot(cb["call_date_years"], cb["r_star_pct"], "o-", color=COLORS["red"], ms=5, lw=1.3,
-                label="Call boundary r*: issuer calls when the short rate is below it")
+        ax.plot(cb["notice_years"], cb["r_star_pct"], "o-", color=COLORS["red"], ms=5, lw=1.3,
+                label="Call boundary r* on the notice dates: issuer calls below it")
         ax.plot(t, 100 * (f + s), color="#1a1a1a", lw=1, ls="--", label="Today's forward rate f(0,t) + OAS")
-        for tc in cb["call_date_years"]:
+        for tc in cb["notice_years"]:
             ax.axvline(tc, color="#ffffff", lw=0.5, alpha=0.6)
         ax.set(xlim=(0, t[-1]), ylim=(-1, 10), xlabel="Years from 2026-11-23",
                ylabel="Short rate r = x + f(0,t) + OAS (%)")
@@ -222,7 +223,7 @@ def fig_ablation(hw, bond, s):
     exact = hw.coupon_bond_option(t_exp, t_cf[keep], amt[keep], 100.0, call=True)
     ev_euro = [cashflow(ti, ci) for ti, ci in zip(t_cf[keep], amt[keep])] + \
               [Event(t_exp, lambda V, x: np.maximum(V - 100.0, 0.0), kink=True)]
-    ev_call = bond_events(bond, True)
+    ev_call = bond_events(hw, bond, s)
     # (label, smoothing, exact f, theta)
     variants = [("CN, no fixes", False, False, 0.5),
                 ("CN + smoothing", True, False, 0.5),

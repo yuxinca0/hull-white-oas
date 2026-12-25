@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from hwoas.curve.sofr_curve import SETTLE, year
-from hwoas.dates import add_business_days
+from hwoas.dates import add_business_days, subtract_business_days
 from hwoas.marketdata.sofr import BLOOMBERG
 
 
@@ -29,6 +29,11 @@ class CallableBond:
     accrual_start: date
     call_dates: list              # callable at par on these dates
     call_price: float = 100.0
+    notice_days: int = 0          # business days of notice before a call date (0 = decide on the call date)
+
+    def notice_date(self, call_date: date) -> date:
+        """Last date on which the issuer can give notice of a call on `call_date`."""
+        return subtract_business_days(call_date, self.notice_days)
 
     def accrued(self, d: date) -> float:
         """Accrued interest per 100 face on date d (30/360)."""
@@ -64,7 +69,8 @@ def load_deep_dive() -> tuple[CallableBond, dict]:
     cds = semiannual_dates(d(df["first_coupon_date"]), d(df["maturity"]))
     bond = CallableBond(name=df["name"], coupon=float(df["coupon_pct"]) / 100, coupon_dates=cds,
                         accrual_start=d(df["interest_accrual_date"]),
-                        call_dates=[d(x) for x in df["call_dates"].split(";")])
+                        call_dates=[d(x) for x in df["call_dates"].split(";")],
+                        notice_days=int(df["call_notice_business_days"]))
     prices = {"hp_mid": float(df["bval_mid_2026-11-23_hp"]), "srch_mid": float(df["bval_mid_2026-11-23_srch"]),
               "bid": float(df["bval_bid_2026-11-23"]), "ask": float(df["bval_ask_2026-11-23"])}
     return bond, prices
@@ -79,7 +85,8 @@ def load_peers() -> list[tuple[CallableBond, dict]]:
         bond = CallableBond(name=r["name"], coupon=float(r["coupon_pct"]) / 100,
                             coupon_dates=semiannual_dates(d(r["first_coupon_date"]), d(r["maturity"])),
                             accrual_start=d(r["interest_accrual_date"]),
-                            call_dates=[d(x) for x in r["call_dates"].split(";")])
+                            call_dates=[d(x) for x in r["call_dates"].split(";")],
+                            notice_days=int(r["call_notice_business_days"]))
         bid, ask = float(r["bval_bid_2026-11-23"]), float(r["bval_ask_2026-11-23"])
         out.append((bond, {"cusip": r["cusip"], "bid": bid, "ask": ask, "mid": round((bid + ask) / 2, 6)}))
     return out
