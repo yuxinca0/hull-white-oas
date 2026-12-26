@@ -54,7 +54,10 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 | Sensitivity | Callable bond | OAS by class of uncertainty: market price, model choice, assumptions with a direction | −6.5 to +6.4; −0.5 to +0.8; −4.0 to +8.5 bp; the bond keeps the lowest OAS of the four | Reported | Reported | `results/oas_uncertainty.csv` |
 | Benchmarking | Callable bond, MBS | Model OAS vs Bloomberg OAS on the trade date | — | Reported | Pending | — |
 | Outcomes analysis | Prepayment | Backtest of model CPR vs actual CPR, last 6 months | — | Beats "last month's speed" baseline | Pending | — |
-| Outcomes analysis | Callable cross-section | Leave-one-out valuation error | — | Reported (32nds) | Pending | — |
+| Outcomes analysis | Callable cross-section | Leave-one-out price error on 16 dates, line on moneyness | Inside half the bid–ask spread for 70 of 80; on 11/23 for 5 of 5, largest 0.029 per 100 | Half the bid–ask spread | Partly met | `results/comparables_loo_history.csv` |
+| Sensitivity | Callable cross-section | Richness of the deep-dive bond against the line, 20 sets of assumptions | 6.5 to 8.3 bp; the order of the six bonds never changes | Reported | Reported | `results/comparables_assumptions.csv` |
+| Outcomes analysis | Risk | Daily BVAL price changes against model predictions, 15 days, slope through the origin | 0.93 (standard error 0.15); without the call 0.53 (0.10) | 1 within 2 standard errors | Pass for this bond; 4.223% and 4% bonds 1.11 and 1.16 | `results/duration_backtest.csv` |
+| Outcomes analysis | Hedge | Share of daily risk removed under the 223 Treasury curve moves of 2026 | Three swaps 99.9%; 3Y only 94.8%; 3Y sized by yield to maturity 37.0% | Reported | Reported | `results/hedge_curve_moves.csv` |
 | Outcomes analysis | Risk | Price roll-forward error vs full repricing, ±10 to ±100 bp | — | Reported (32nds) | Pending | — |
 | Sensitivity | All | OAS and price vs $\sigma$, $a$, S-curve slope | — | Reported | Pending | — |
 

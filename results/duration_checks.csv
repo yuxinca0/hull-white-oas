@@ -1,0 +1,14 @@
+case,effective_duration
+"zero rates, +-25 bp, sigma fixed (production definition)",1.6619
+"zero rates, +-5 bp",1.6632
+"zero rates, +-10 bp",1.6617
+"zero rates, +-50 bp",1.6613
+"zero rates, +-100 bp",1.6590
+"OIS quotes, +-25 bp, sigma fixed",1.6141
+"OIS quotes, +-25 bp, sigma recalibrated to the same normal vols",1.6069
+"zero rates, +-25 bp, sigma proportional to (rate level)^0.5",1.7696
+"zero rates, +-25 bp, sigma proportional to (rate level)^1",1.8771
+"a = 0.03, sigma recalibrated",1.6669
+"a = 0.10, sigma recalibrated",1.6605
+sigma x 0.8,1.7096
+sigma x 1.2,1.6294

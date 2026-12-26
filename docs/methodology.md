@@ -1227,7 +1227,7 @@ Hedge of USD 10 million face: DV01 USD 1,667 per bp; key-rate durations 0.50 / 0
 - BVAL bid and ask are evaluated prices, so real switching costs may be larger.
 - Four bonds on one date do not support statistical inference.
 - The Treasury spread ignores the call and the difference between par yields and the bond's own cash flows.
-- The hedge is static. The effective duration changes by about 8% for each 25 bp, so the notionals must be reset as rates move. Negative convexity, vega and spread risk are not hedged.
+- The hedge is static. The effective duration changes by about 8% for each 25 bp, so the notionals must be reset as rates move; intervals are compared in the next section. Negative convexity, vega and spread risk are not hedged.
 - The OAS has not been compared with Bloomberg.
 
 #### viii. Testing
@@ -1239,6 +1239,108 @@ Hedge of USD 10 million face: DV01 USD 1,667 per bp; key-rate durations 0.50 / 0
 | Buy-new and switch use the ask and bid sides stated above | Exact | `test_switch_uses_tradable_sides` |
 | The hedged position loses in both directions and by less than 45% of the unhedged move | Holds | `test_hedge_leaves_only_negative_convexity` |
 | Stored results agree with `peer_oas.csv` and `risk_deep_dive.csv`; the deep-dive bond has the lowest OAS in every case | Holds | `test_stored_results_are_consistent` |
+
+### Duration and hedge checks
+
+#### i. Purpose
+
+Test whether the effective duration and the swap hedge are good enough for a hedging decision: the definition, the price changes that followed, the choice of three swaps, how often to reset them, and what remains unhedged.
+
+#### ii. Overview
+
+`scripts/hedge_checks.py` has five stages. `duration` recomputes the duration under other conventions. `backtest` compares daily BVAL price changes with the changes the model predicts. `curve_moves` applies every Treasury curve change of 2026 to the hedged bond. `rebalancing` resets the swaps at different intervals. `overlay` adds receiver swaptions.
+
+#### iii. Data
+
+- BVAL bid and ask of six FHLB bonds, 16 dates from 10/30 to 11/23/2026 (15 daily changes).
+- Treasury par yields, daily, 1/2 to 11/23/2026. The data have no SOFR curve before 11/23, so Treasury changes stand in for SOFR changes.
+- Curve, $a$ and $\sigma$ from Parts I and II.
+
+#### iv. Specification
+
+- Prices by quadrature over the notice dates (201 nodes), which agrees with the PDE to 0.02 bp of OAS.
+- A curve move adds the change of the Treasury yields at 1M, 3M, 6M, 1Y, 2Y, 3Y and 5Y to the SOFR zero rates, linear in between. OAS and $\sigma$ are fixed. Moves are instantaneous: no carry and no passage of time.
+- Hedges: pay-fixed par swaps for USD 10 million of bonds. The 1Y+2Y+3Y hedge matches three key-rate DV01s (project LU); one swap alone matches the total DV01; two more 3Y hedges match the duration by yield to maturity (2.60) and to first call (0.81).
+- Backtest: slope $b$ of actual on predicted price changes through the origin, $b = \sum x_i y_i / \sum x_i^2$, with its OLS standard error. A correct duration gives $b = 1$.
+- Rebalancing: every 21-day window of 2026, 203 overlapping windows.
+- Overlay: receiver swaption at the money, first call date into the swap to maturity, notional matching the vega; the three swaps are solved again.
+- Outputs `results/duration_checks.csv`, `duration_backtest.csv`, `hedge_curve_moves.csv`, `hedge_buckets.csv`, `hedge_rebalancing.csv`, `hedge_overlay.csv`.
+
+Effective duration (years):
+
+| Convention | Duration |
+|---|---|
+| Zero rates ±25 bp, $\sigma$ fixed (production) | 1.66 |
+| Bump of 5 to 100 bp | 1.66 |
+| OIS par quotes ±25 bp, $\sigma$ fixed / recalibrated to the same normal vols | 1.61 / 1.61 |
+| $a$ = 0.03 / 0.10, $\sigma$ recalibrated | 1.67 / 1.66 |
+| $\sigma$ × 0.8 / × 1.2 | 1.71 / 1.63 |
+| $\sigma$ proportional to the square root of the rate level / to the rate level | 1.77 / 1.88 |
+
+Slope of actual on predicted daily price changes (standard error):
+
+| Bond | Model | Same bond without the call |
+|---|---|---|
+| **5 09/28/29** | **0.93 (0.15)** | **0.53 (0.10)** |
+| 5.22 08/29/29 | 0.89 (0.16) | 0.47 (0.10) |
+| 5 06/29/29 | 0.98 (0.25) | 0.59 (0.16) |
+| 4½ 08/27/29 | 1.03 (0.12) | 0.73 (0.09) |
+| 4.223 05/07/29 | 1.11 (0.06) | 0.88 (0.05) |
+| 4 03/23/29 | 1.16 (0.07) | 0.97 (0.06) |
+
+Hedged P&L under the curve moves of 2026 (USD, 10 million face; root mean square, and share of the unhedged sum of squares removed):
+
+| Hedge | 1 day | 5 days | 21 days, never reset |
+|---|---|---|---|
+| None | 7,839 | 16,816 | 39,372 |
+| **1Y+2Y+3Y, key rates matched** | **295 (99.9%)** | **795 (99.8%)** | **3,826 (99.1%)** |
+| 2Y only | 1,735 (95.1%) | 2,903 (97.0%) | 3,809 (99.1%) |
+| 3Y only | 1,784 (94.8%) | 3,310 (96.1%) | 6,560 (97.2%) |
+| 3Y, duration by yield to maturity | 6,222 (37.0%) | 12,268 (46.8%) | 26,106 (56.0%) |
+| 3Y, duration by yield to first call | 3,698 (77.8%) | 8,208 (76.2%) | 19,860 (74.6%) |
+
+| Swaps reset every | 1 day | 5 days | 10 days | 21 days |
+|---|---|---|---|---|
+| Root mean square, 21 days (USD) | 2,255 | 2,022 | 2,416 | 3,826 |
+| Mean | −2,056 | −1,589 | −1,740 | −2,115 |
+| Worst window | −5,206 | −9,065 | −8,711 | −17,918 |
+
+#### v. Rationale
+
+- **Effective duration is the standard measure for bonds with embedded options.** MSCI (p. 16) states that modified duration is not proper for them and uses a one-factor Hull–White model calibrated to swaptions (p. 11), the same model class as here. Freddie Mac (2025 Form 10-K, p. 70) measures its interest-rate risk with effective duration and convexity.
+- **OAS fixed.** Freddie Mac's rate-shock measure assumes that spreads are constant and that nothing is rebalanced (p. 71). The backtest supports the result for this bond: the slope is within one standard error of 1, while the duration without the call is rejected by more than four standard errors.
+- **Curve bumped.** MSCI (p. 17, ±5 bp) and ICE (p. 42) shift the par curve; this project shifts zero rates. The difference is 0.05 years. Zero rates are kept because the key-rate bumps then add up to the parallel shift exactly.
+- **Key rates and swaps.** ICE (p. 37) builds a basket of par bonds or swaps whose key-rate durations match those of each bond, and resets it monthly. Its nodes are 6M, 2Y and 5Y and MSCI's are 6M, 1Y, 2Y and 5Y. The bond matures in 2.85 years, so 1Y, 2Y and 3Y are used here.
+- **Weekly reset is a reasonable choice.** It has the lowest root mean square of the four intervals; the daily reset has the best worst case. Transaction costs are not included and favour fewer resets.
+- **The loss is the price of the option sold.** The mean loss of USD 2,000 a month under a daily reset is the cost of negative convexity. The option cost of 46.6 bp a year pays about USD 3,900 a month. The 2Y yield moved by 83 bp a year in 2026, against an implied normal vol near 120 bp, so a loss below the premium is expected. This compares orders of magnitude, not a backtest of returns.
+
+#### vi. Alternatives
+
+| Alternative | Status |
+|---|---|
+| Duration by yield to maturity or to worst | Rejected for hedging: at 2.60 years it hedges 56% too much and removes 37% of the daily risk |
+| $\sigma$ moving with the rate level | ICE uses a lognormal short-rate model (p. 42). It would raise the duration to as much as 1.88. Kept as an uncertainty: 15 daily changes cannot separate 1.66 from 1.88 |
+| 2Y swap only | Simplest hedge, almost as good over 21 days; five times the daily error of three swaps |
+| More swaps (10M, 18M) | Would remove the bucket mismatch in vii; not needed for the curve moves of 2026 |
+| Vega-matched receiver swaptions | USD 12.2 million of 0.85Y × 2Y receivers cost about USD 99,000, or 0.99 points against an option value of 1.25. Net convexity turns positive: +13,900 / +13,800 for ∓100 bp instead of −26,800 / −25,500. This gives back most of the option premium the investor is paid for |
+
+#### vii. Assumptions and Limitations
+
+- **The three-swap result is flattering.** The curve moves are linear between 1Y, 2Y and 3Y, the same nodes as the hedge. For moves of a single OIS quote the hedge leaves USD −261 per bp at 10M, +381 at 1Y, −208 at 18M and +131 at 2Y (`results/hedge_buckets.csv`). These nearly cancel when neighbouring rates move together.
+- **The backtest is short and noisy.** 15 changes, evaluated prices, and Treasury yields taken at a different time of day than BVAL. It rejects the duration without the call for the bonds near the money; it does not validate the model to two decimals.
+- **For the two bonds furthest out of the money the model duration looks 11 to 16% too low** (slopes 1.11 and 1.16, about two standard errors from 1). Volatility that rises with rates would work in this direction. The deep-dive bond does not show it.
+- Swap spreads, OAS and $\sigma$ are fixed. A 1 bp rise of the OAS costs about USD 1,700 and a 1 bp rise of $\sigma$ about USD 750, and the swaps hedge neither.
+- Overlapping 21-day windows are not independent. No bid–ask cost, margin or funding is included.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| Moved curves equal the production parallel and key-rate bumps | $10^{-14}$ relative | `test_flat_and_key_rate_moves_match_the_production_bumps` |
+| No Treasury data after the trade date | Exact | `test_treasury_history_stops_at_the_trade_date` |
+| Swap notionals vs `numpy.linalg.solve` and vs `hedge_deep_dive.csv` | $10^{-12}$; USD 0.01 million | `test_swaps_start_at_zero_and_hedge_matches_the_key_rates` |
+| Slope and standard error vs `numpy.linalg.lstsq` | $10^{-12}$ | `test_slope_fit_matches_numpy` |
+| Stored results: duration, backtest, hedges, buckets, rebalancing, overlay | Holds | `test_stored_duration_and_backtest`, `test_stored_hedges` |
 
 ### Pricing from comparable bonds
 
@@ -1312,7 +1414,7 @@ The model-implied price is 99.26, range 99.22–99.32, which is 0.12 below the B
 
 - **OAS, not price or yield, is carried from one bond to another**: it removes the value of each bond's own call schedule. Differences in maturity and number of calls are priced by the PDE and are not adjusted a second time.
 - **A line instead of weights.** Weights for individual comparables would be subjective. Bloomberg's BVAL document shows an agency callable priced from a fitted line of OAS over the issuer's callable bonds (Figure 4).
-- **Moneyness on the axis** is a choice of this project; BVAL uses duration. It fits these five bonds better (largest residual 0.8 against 3.7 bp), and it does not depend on the target's price, while its effective duration does. The choice was made after seeing the data, so both results are reported.
+- **Moneyness on the axis** is a choice of this project; BVAL uses duration. It fits these five bonds better (largest residual 0.8 against 3.7 bp), and it does not depend on the target's price, while its effective duration does. The choice was made after seeing the data of 11/23; it also holds on the 15 earlier dates (next section). Both results are reported.
 - **The estimate barely depends on $\sigma$**: 99.267 / 99.256 / 99.245 for $\sigma$ × 0.8 / 1 / 1.2, although the OAS level moves by about 11 bp. The same $\sigma$ is used to infer the OAS and to price, so most of its effect cancels.
 - **Regression by the normal equations** is the method of the course (Numerical analysis notes, 10/01, "Regression"). With two parameters and centred $x$ the system is diagonal, so squaring the condition number does no harm.
 
@@ -1362,6 +1464,81 @@ OAS levels are therefore not comparable with Bloomberg's.
 
 With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds half the bid–ask spread (0.109).
 
+### Checks of the price from comparables
+
+#### i. Purpose
+
+Test the price of FHLB 5 09/28/29 from comparable bonds beyond one date and one set of assumptions: number of bonds, axis, valuation error, the cause of the 0.12 gap to BVAL, and the order of the bonds.
+
+#### ii. Overview
+
+`scripts/comparables_checks.py` repeats the line fit on each of 16 dates (`history`), under 19 other assumptions (`assumptions`) and with every set of 3, 4 or 5 comparables (`subsets`).
+
+#### iii. Data
+
+BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ and $\sigma$ of 11/23. There is no SOFR curve or swaption quote for the earlier dates.
+
+#### iv. Specification
+
+- Curve of an earlier date = SOFR curve of 11/23 with zero rates moved back by the change of the Treasury yields since then. Swap spreads, $a$, $\sigma$ and time to maturity stay at 11/23. The error this causes is common to the six bonds, so levels of OAS on those dates are not reliable, but distances to the line are usable.
+- Richness = market mid − price at the OAS on the line.
+- Leave-one-out as in the previous section, on every date and both axes: 80 errors per axis.
+- Outputs `results/comparables_history.csv`, `comparables_loo_history.csv`, `comparables_assumptions.csv`, `comparables_subsets.csv`.
+
+| Date | Richness, line on moneyness | Largest residual (bp) | Leave-one-out error, root mean square: moneyness / duration |
+|---|---|---|---|
+| 10/30 | −0.33 | 8.8 | 0.18 / 0.22 |
+| 11/2 | 0.01 | 10.9 | 0.16 / 0.21 |
+| 11/5 | 0.11 | 4.8 | 0.06 / 0.11 |
+| 11/10 | 0.00 | 2.8 | 0.04 / 0.10 |
+| 11/16 | 0.05 | 1.9 | 0.03 / 0.12 |
+| 11/18 | 0.07 | 4.6 | 0.06 / 0.14 |
+| 11/20 | 0.02 | 0.7 | 0.01 / 0.05 |
+| **11/23** | **0.12** | **0.8** | **0.02 / 0.07** |
+
+| Assumption on 11/23 | Richness (bp of OAS) | Order of the six bonds |
+|---|---|---|
+| Production | 7.4 | 5 09/29 < 5.22 < 5 06/29 < 4½ < 4.223 < 4 |
+| $\sigma$ × 0.8 / × 1.2 | 6.5 / 8.2 | Unchanged |
+| $a$ = 0.03 / 0.10; skew −1.6 to +8.1 bp; 3PM curve | 7.4 to 7.6 | Unchanged |
+| Treasury benchmark | 8.3 | Unchanged |
+| Nine call rules (10 to 50% missed calls, refinancing cost, cancellable swap) | 6.9 to 8.1 | Unchanged |
+
+#### v. Rationale
+
+- **Moneyness is better than duration on all 16 dates.** The axis had been chosen after seeing the data of 11/23; the other 15 dates were not used in that choice. The likely reason: in this model the OAS falls with moneyness, and the duration of a callable is itself a function of moneyness and of the bond's own price.
+- **The number of bonds matters less than having bonds on both sides.** The 11 sets with a comparable above and below the target's moneyness give 99.25 to 99.26. The five sets without the 5.22% bond, the only comparable above the target, give 99.22 to 99.26.
+- **The method follows practice.** BVAL prices a bond without enough direct observations from comparable bonds (Section 3) and shows a line of OAS for an agency callable (Figure 4). PCAOB AS 2501 (paragraphs .A5–.A6) asks how similar instruments were identified and why they are comparable.
+- **The 0.12 gap appeared on the valuation date.** The average gap from 11/2 to 11/20 is 0.04 and on 11/20 it was 0.02. On 11/23 the target rose by 0.04 while all five comparables fell by 0.05 to 0.13. The half bid–ask spread of the target also widened, from 0.083 to 0.108. A new quote or trade used only for this bond would look like this, but so would other changes inside BVAL.
+- **With the average gap of 0.04 the estimate would be 99.30** instead of 99.26. Both are inside the published range of 99.22 to 99.32.
+
+#### vi. Alternatives
+
+| Alternative | Status |
+|---|---|
+| Duration on the axis (BVAL) | Reported beside moneyness; worse on every date |
+| Average of several dates instead of one | Not used for the main estimate: the earlier curves are approximations |
+| Other causes of the gap: volatility, skew, call behaviour, curve time, benchmark | Tested: none brings the gap below 6.5 bp |
+| Issue size (USD 106.5 million against 45–85) | Cannot be tested with one larger bond. The gap was near zero on several dates with the same sizes, so size alone does not explain 0.12 |
+
+#### vii. Assumptions and Limitations
+
+- **The fit of 11/23 is better than usual.** Leave-one-out errors are inside half the bid–ask spread for all five bonds on 11/23, but for 70 of 80 across all dates; eight of the ten failures are before 11/4.
+- **0.12 is not proof that the bond is mispriced.** It is above every leave-one-out error of 11/23 (0.03), but errors above 0.09 occurred on seven of the 16 dates.
+- All inputs are BVAL prices. The market may trade elsewhere: in a study of U.S. corporate bonds, only 58.59% of Markit valuations lay inside the Bloomberg bid–ask range (Jankowitsch, Nashikkar and Subrahmanyam, p. 24). That study covers corporate bonds in 2004–2006, not agency bonds.
+- Confirming the cause needs the BVAL score and the trades of the bond on 11/20 and 11/23 (terminal, screenshot list items 6.1 and 6.2).
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| Line, slope and residual vs `numpy.polyfit` | $10^{-12}$ relative | `test_line_matches_numpy_polyfit` |
+| 11/23 in the history equals the production estimate | 0.03 bp; 0.001 per 100 | `test_valuation_date_agrees_with_the_production_line` |
+| Moneyness has the smaller leave-one-out error on all 16 dates | Holds | `test_moneyness_beats_duration_on_every_date` |
+| Richness is largest on 11/23 and below 0.02 on 11/20 | Holds | `test_richness_is_largest_on_the_valuation_date` |
+| Order of the six bonds and richness of 6.5 to 8.5 bp in 20 cases | Holds | `test_target_is_the_richest_under_every_assumption` |
+| Sets that bracket the target agree | Within 0.015 | `test_subsets_that_bracket_the_target_agree` |
+
 ## Part IV. Mortgage Pass-Through OAS
 
 *To be written.*
@@ -1372,6 +1549,7 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-26 | III Duration, hedge, pricing from comparables | New sections "Duration and hedge checks" and "Checks of the price from comparables". New `scripts/hedge_checks.py`, `scripts/comparables_checks.py`, `tests/test_hedge_checks.py`, `tests/test_comparables_checks.py` and results `duration_*.csv` (two), `hedge_*.csv` (four), `comparables_*.csv` (four). No production number changes | The duration and the hedge had never been compared with real price or curve changes, and the line on moneyness rested on one date. Findings: model duration explains daily price changes (slope 0.93 ± 0.15), the duration without the call does not (0.53 ± 0.10); three swaps leave 0.1% of the daily risk; moneyness beats duration on all 16 dates; the 0.12 gap to BVAL appeared on 11/23 and is not caused by the assumptions tested |
 | 2026-12-26 | III OAS (new section, root finding, Z-spread); II vii | New section "OAS definition, benchmark and spread decomposition". `solve_z_spread` discounts the cash flows directly instead of solving the PDE without the call; the PDE route is now a test. New `scripts/oas_checks.py`, `tests/test_oas_checks.py`, data `oas1_s490_3pm_2026-11-23.csv` and results `oas_definition.csv`, `oas_monotonicity.csv`, `oas_benchmark.csv`, `curve_timing.csv`, `oas_timing.csv`, `oas_uncertainty.csv`. Root finding gains a proof that the OAS is unique. No production number changes | The definition, compounding and benchmark were not documented, and the Z-spread does not need a model. The gap between OAS1 and ICVS rates is now traced to the time of the quotes, not to a convention: on the 3PM curve the OAS is 3.1 bp higher. Correction: the FixedIncome notes do not state the OAS equation, as this document said before |
 | 2026-12-26 | III PDE, call decision; II (one row, one source) | New sections "Crank-Nicolson PDE solver" and "Other call rules". New `scripts/pde_checks.py`, `tests/test_pde_checks.py` and results `pde_boundary.csv`, `pde_jump_nodes.csv`, `pde_kink_repairs.csv`, `pde_method_comparison.csv`, `notice_calibration.csv`, `call_behaviour.csv`. `pde.solve` gains the optional argument `edges`, used by checks only. No production number changes | The PDE section was missing. The reason for using a PDE is corrected: quadrature is faster and more accurate for this bond. Cell averaging and the Rannacher steps are now tested separately: averaging alone is enough on this bond. The notice-date effect was a one-off calculation at $a$ = 0.03 and is now reproducible. The assumption of optimal calls now has sources and a range: +0.0 to +1.0 bp for a swap-driven rule or refinancing costs, +8.5 bp if half of the optimal calls are missed |
 | 2026-12-25 | II Calibration (alternatives) | New `model/gaussian.py`, `pricing/quadrature.py`, `scripts/calibration_alternatives.py`, `tests/test_gaussian.py`; results `calibration_alternatives.csv`, `sigma_t.csv`, `quadrature_check.csv`. Existing code and results unchanged | The $\sigma(t)$ and two-factor checks were one-off calculations and could not be reproduced from the repository. Redone at $a$ = 0.0854: −0.18 and −0.43 bp on the OAS. The new pricer also confirms the PDE to 0.001 bp |
@@ -1403,6 +1581,11 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds
 - Boyarchenko, N., Fuster, A. and Lucca, D. (2015, 2018). Understanding Mortgage Spreads. Federal Reserve Bank of New York Staff Report 674; published in 2019. Revision of April 2015, p. 6 (OAS equation, option cost): https://www.frbsf.org/wp-content/uploads/S03_P2_AndreasFuster.pdf. Revision of June 2018, p. 13 (swap benchmark): https://www.newyorkfed.org/medialibrary/media/research/staff_reports/sr674.pdf. (Only these pages were read.)
 - Babbel, D. and Zenios, S. (1992). Pitfalls in the Analysis of Option-Adjusted Spreads. *Financial Analysts Journal*, 48(4), 65–69. https://www.jstor.org/stable/4479562
 - QuantLib, `ql/experimental/callablebonds/`: `callablebond.cpp` (`CallableBond::OAS` uses the `Brent` solver; conversion of a continuous spread), `treecallablebondengine.cpp` and `discretizedcallablefixedratebond.cpp` (spread on the tree and in the call comparison). Read on 2026-12-26. https://github.com/lballabio/QuantLib
+- Freddie Mac (2026). *Form 10-K for 2025*, pp. 70–71 (effective duration and convexity, key-rate duration, rate shocks at constant spreads). https://www.freddiemac.com/investors/financials/pdf/10k_021226.pdf
+- MSCI (March 2025). *Fixed Income Data Methodology*, p. 11 (one-factor Hull–White model for bonds with options), pp. 16–17 (effective and key-rate duration). https://support.msci.com/documents/10199/f626ab64-d416-ab6e-ce2a-0dd578dbffac
+- ICE (April 2025). *Bond Index Methodologies*, p. 37 (key-rate matched hedge basket), p. 42 (option-adjusted calculations, lognormal short rate). https://www.ice.com/publicdocs/data/Bond_Index_Methodologies.pdf
+- Jankowitsch, R., Nashikkar, A. and Subrahmanyam, M. (2011). Price dispersion in OTC markets: A new measure of liquidity. *Journal of Banking & Finance*, 35(2), 343–357. Page numbers are those of the conference version, https://www.bankofcanada.ca/wp-content/uploads/2010/09/jankowitsch_rainer.pdf (Only p. 24 was read.)
+- PCAOB. *AS 2501: Auditing Accounting Estimates, Including Fair Value Measurements*, Appendix A, paragraphs .A4–.A8. https://pcaobus.org/oversight/standards/auditing-standards/details/AS2501
 - Rannacher, R. (1984). Finite element solution of diffusion problems with irregular data. *Numerische Mathematik*, 43, 309–327. https://eudml.org/doc/132904 (Damping steps after a non-smooth payoff; pp. 309–313 read, the proofs were not.)
 - Pooley, D., Vetzal, K. and Forsyth, P. (2003). Convergence remedies for non-smooth payoffs in option pricing. *Journal of Computational Finance*, 6(4), 25–40. Page numbers are those of the author's version of June 2002, https://cs.uwaterloo.ca/~paforsyt/report.pdf (Cell averaging and Rannacher steps; delta and gamma oscillations.)
 - Windcliff, H., Forsyth, P. and Vetzal, K. (2004). Analysis of the stability of the linear boundary condition for the Black-Scholes equation. *Journal of Computational Finance*, 8(1). Page numbers are those of the author's version of October 2003, https://cs.uwaterloo.ca/~paforsyt/bc.pdf
