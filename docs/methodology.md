@@ -4,7 +4,7 @@
 
 | Part | Component | Input | Output |
 |---|---|---|---|
-| I | Yield curve construction | SOFR fixings, SOFR futures and SOFR OIS swaps on the trade date | Discount factors, zero and forward rates at any maturity |
+| I | Yield curve construction | SOFR OIS swap quotes on the trade date | Discount factors, zero and forward rates at any maturity |
 | II | Hull-White model and calibration | Yield curve, swaption volatilities | Calibrated mean reversion and volatility |
 | III | Callable bond pricing | Hull-White model, bond terms, market prices | Price, OAS, duration, convexity (tree, PDE, Monte Carlo) |
 | IV | Mortgage pass-through OAS | Hull-White model, pool data, TBA price | Fair price, pay-up, OAS, risk measures |
@@ -56,15 +56,16 @@ Verification comes first: if the code does not do what the specification says, j
 ### 1.1 Market data
 
 - **Curve:** USD SOFR OIS curve, Bloomberg curve 490 (S490), close of 2026-11-23.
-- **Instruments:** 46 published daily SOFR fixings (9/16–11/20/2026); settlement prices of the 3M SOFR futures Sep26, Dec26, Mar27 and Jun27; SOFR OIS par swaps 11M, 1Y, 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y (bid and ask). The 11M swap is loaded but not used in the formal curve (Section 1.2 ii).
+- **Instruments of the formal curve:** SOFR OIS par swaps from Bloomberg's default S490 members (bid and ask): 2W, 2M, 4M, 5M, 6M, 8M, 10M, 1Y, then 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y. The other seven quotes up to 1Y (1W, 3W, 1M, 3M, 7M, 9M, 11M) are held out as a check (Section 1.2 vi).
+- **Comparison only:** 46 published daily SOFR fixings (9/16–11/20/2026); settlement and bid prices of the 3M SOFR futures Sep26 to Sep27; the S490 member set with futures.
 - **Units and quotes:** futures as prices (rate = 100 − price); swaps as par rates in percent, used at (bid + ask)/2; SOFR fixings in percent, ACT/360, one day each (a fixing covers weekends and holidays until the next one).
-- **Other inputs:** convexity adjustments implied by Bloomberg's member rates; FOMC decision dates from the Federal Reserve; swap conventions from Bloomberg SWPM; Bloomberg's own stripped curves for validation only.
+- **Other inputs:** FOMC decision dates from the Federal Reserve; convexity adjustments implied by Bloomberg's member rates (futures curve only); swap conventions from Bloomberg SWPM; Bloomberg's own stripped curves for validation only.
 - **Files:** `data/raw/bloomberg/` and `data/raw/fed/`, read by `src/hwoas/marketdata/sofr.py`; file-by-file description in `data/DATA_SOURCES.md`. Only data published on or before the trade date is used. The Sep26 contract's final settlement (12/16/2026) is after the trade date and is not used.
 - **Why SOFR, not Treasuries:** see Section 1.2 v. The Treasury par yield curve (`data/raw/treasury/`, `scripts/load_par_yields.py`) is kept only as an optional comparison.
 
 ### 1.2 Bootstrap
 
-Code: `src/hwoas/curve/bootstrap.py` (solver), `src/hwoas/curve/instruments.py` (pricing equations and constraints), `src/hwoas/curve/sofr_curve.py` (inputs, knots and constraints), `src/hwoas/dates.py` (calendar and schedules), `src/hwoas/marketdata/sofr.py` (data loading).
+Code: `src/hwoas/curve/bootstrap.py` (solver), `src/hwoas/curve/instruments.py` (pricing equations and constraints), `src/hwoas/curve/sofr_curve.py` (inputs, knots and constraints), `scripts/compare_short_end.py` (comparison of short-end constructions), `src/hwoas/dates.py` (calendar and schedules), `src/hwoas/marketdata/sofr.py` (data loading).
 
 #### i. Purpose
 
@@ -72,26 +73,25 @@ Find the discount curve $P(0,T)$ that reprices every curve instrument exactly to
 
 #### ii. Overview
 
-The curve is the USD SOFR OIS curve (Bloomberg curve 490). It is built from three kinds of market data, following the FixedIncome2025 notes, Ch. 12:
+The curve is the USD SOFR OIS curve (Bloomberg curve 490), built from OIS par swaps at mid:
 
-| Maturity range | Instruments | Quote used |
+| Maturity range | Instruments | Knots |
 |---|---|---|
-| 9/16/2026 – today | Published daily SOFR fixings (46 days) | Realized part of the contract already fixing |
-| today – 9/15/2027 | 3M SOFR futures Sep26, Dec26, Mar27, Jun27 | 100 − settlement price − convexity adjustment |
-| 1Y – 50Y | SOFR OIS par swaps 1Y, 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y | Mid par rate |
+| today – 1Y | 8 OIS par swaps: 2W, 2M, 4M, 5M, 6M, 8M, 10M, 1Y | 8 days on which FOMC decisions take effect |
+| 18M – 50Y | 17 OIS par swaps: 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y | Last accrual date of each swap |
 
-**The short end steps on FOMC days.** The curve assumes that the expected overnight rate changes only on the days FOMC rate decisions take effect. This is a modelling assumption: realized SOFR also moves between meetings, for example with repo funding conditions at month end. The short-end knots are therefore placed on those days (the day after each decision), not at the instrument maturities. Linear interpolation in $TR$ between these knots gives a forward curve that is constant between meetings and jumps only on FOMC days, as in the notes' Ch. 12 timeline (step function, then spline).
+**The short end steps on FOMC days.** The curve assumes that the expected overnight rate changes only on the days FOMC rate decisions take effect. This is a modelling assumption: realized SOFR also moves between meetings, for example with repo funding conditions at month end. The short-end knots are therefore placed on those days (the day after each decision), not at the instrument maturities. Linear interpolation in $TR$ between these knots gives a forward curve that is constant between meetings.
 
-**Why the 11M swap is dropped.** The FOMC meeting of October 26–27, 2027 will not announce a policy decision: the Federal Reserve set it aside for a review of monetary policy strategy (revised 2027 schedule, press release of November 12, 2026). The next rate decision after September 15, 2027 is therefore November 17, 2027, so the expected overnight rate is constant from 9/16 to 11/18/2027, and the curve has a single unknown forward on that segment. The 11M swap (ends 10/25/2027) and the 1Y swap (ends 11/26/2027) both fall almost entirely in it. Two quotes cannot both be fitted exactly with one unknown, unless an extra knot is added at a date with no FOMC decision. Section vi shows that every such extra knot creates a spurious forward spike or dip. The 1Y swap is kept, because it is the benchmark tenor and more liquid than 11M, and the 11M swap is dropped. Every forward jump in the short end then falls on an FOMC decision day.
+**Eight quotes for eight segments.** The Federal Reserve will not announce a policy decision at the October 26–27, 2027 meeting (press release of November 12, 2026), so there are 8 segments between today and November 18, 2027. Eight OIS quotes determine them exactly. No assumption about the first segment, equal steps or futures convexity is needed.
 
-The notes' principle is "whenever there is a quote, we don't impose ad hoc assumptions". It presumes there are no more quotes than unknown segments. That fails here only because of the October meeting, so dropping 11M does not depart from the notes. Where there are fewer quotes than segments, the notes' two assumptions close the system: the first segment is set to the latest overnight rate, and the forward steps are equal inside a futures quarter that contains two unknown segments.
+**Change on 2026-12-25.** Until then the short end used four SR3 futures at their settlement prices, as in the notes' Ch. 12. Section vi shows why it was replaced: the settlement prices do not match the swap quotes, and the mismatch created a 13 bp step. The futures curve is kept as `futures_inputs()` for comparison.
 
 All equations are solved together by Newton's method rather than one at a time; section v explains why.
 
 #### iii. Data
 
-- Bloomberg S490 members, futures + OIS version (`data/raw/bloomberg/s490_members_futures_ois_2026-11-23.xlsx`); swaps at (bid + ask)/2, which equals Bloomberg's curve-side "Mid".
-- SR3 settlement prices on 2026-11-23 and SOFR fixings 9/16–11/20/2026 (typed from Bloomberg HP screens).
+- Bloomberg S490 default members, OIS only (`data/raw/bloomberg/s490_members_ois_default_2026-11-23.xlsx`); swaps at (bid + ask)/2, which equals Bloomberg's curve-side "Mid".
+- For the futures curve (comparison): S490 members with futures, SR3 settlement and bid prices on 2026-11-23, SOFR fixings 9/16–11/20/2026 (typed from Bloomberg HP screens).
 - FOMC decision dates, `data/raw/fed/fomc_decisions.csv` (Federal Reserve meeting calendar; revised 2027 schedule of 2026-11-12).
 - Conventions from Bloomberg SWPM, listed in `data/DATA_SOURCES.md`: spot T+2; fixed leg annual ACT/360; floating leg SOFR compounded daily, annual, ACT/360; Modified Following on accrual and pay dates, rolled backward from maturity; payment 2 business days after accrual end; Federal Reserve (FD) holiday calendar.
 - Bloomberg's stripped curves for both member sets (`icvs_s490_stripped_*.csv`) and the SWPM 1Y cash flows, used only for validation.
@@ -107,19 +107,29 @@ All equations are solved together by Newton's method rather than one at a time; 
 | FOMC effective days (8) | 12/10/2026, 1/28, 3/18, 4/29, 6/10, 7/29, 9/16, 11/18/2027 |
 | Swap last accrual dates (17) | 18M, 2Y, 3Y, …, 40Y, 50Y |
 
-**Equations (25).**
+**Equations (25).** One per OIS par swap, 8 up to 1Y (`SHORT_OIS`) and 17 from 18M; no constraints:
+
+$$
+\begin{aligned}
+\frac{\sum_i \left(P(0,s_i)/P(0,e_i) - 1\right) P(0,p_i)}{\sum_i \tau_i P(0,p_i)} &= \text{mid par rate}
+\end{aligned}
+$$
+
+Here $s_i, e_i, p_i$ are the accrual start, accrual end and payment date of swap period $i$, and $\tau_i$ = days/360.
+
+**Futures curve (comparison only, `futures_inputs`).** Same knots. The 8 short-end equations are:
 
 | Equation | Count | Model side | Market side |
 |---|---|---|---|
 | SR3 future on $[s, e]$ | 4 | $\dfrac{1}{\tau}\left(G \dfrac{P(0,s)}{P(0,e)} - 1\right)$, $\tau$ = days/360 | $(100 - \text{price})/100 - c$ |
-| OIS par swap | 18 | $\dfrac{\sum_i \left(P(0,s_i)/P(0,e_i) - 1\right) P(0,p_i)}{\sum_i \tau_i P(0,p_i)}$ | Mid par rate |
+| 1Y OIS par swap | 1 | As above | Mid par rate |
 | First segment | 1 | $f$ on [today, 12/10/2026] | Latest SOFR, 3.92% (ACT/360) = 3.974% continuous ACT/365 |
 | Equal steps, Mar27 contract | 1 | $f_{3/18} - f_{1/28} = f_{4/29} - f_{3/18}$ | — |
 | Equal steps, Jun27 contract | 1 | $f_{6/10} - f_{4/29} = f_{7/29} - f_{6/10}$ | — |
 
-Here $s_i, e_i, p_i$ are the accrual start, accrual end and payment date of swap period $i$. For the Sep26 contract, which is already fixing, $s < 0$: $G = \prod_k (1 + r_k d_k / 360)$ over the published fixings from 9/16 to today, and $P(0,s)$ is replaced by $P(0,0) = 1$. For the other contracts $G = 1$. The convexity adjustments $c$ are those implied by Bloomberg's member rates: Dec26 0.047 bp, Mar27 0.181 bp, Jun27 0.390 bp, Sep26 0.
+For the Sep26 contract, which is already fixing, $s < 0$: $G = \prod_k (1 + r_k d_k / 360)$ over the published fixings from 9/16 to today, and $P(0,s)$ is replaced by $P(0,0) = 1$. For the other contracts $G = 1$. The convexity adjustments $c$ are those implied by Bloomberg's member rates: Dec26 0.047 bp, Mar27 0.181 bp, Jun27 0.390 bp, Sep26 0. The 11M swap is dropped, because it falls in the same segment as the 1Y swap.
 
-**Solver.** Newton's method on $F(x) = 0$, where $F$ stacks model minus market for the 22 instruments and the residuals of the 3 linear constraints.
+**Solver.** Newton's method on $F(x) = 0$, where $F$ stacks model minus market for the 25 instruments (and the residuals of the linear constraints, if any).
 
 1. Start from a flat curve at the median quote, $x_j = \bar q\, T_j$.
 2. Solve $J\,\Delta x = -F$ by LU decomposition with partial pivoting ($PJ = LU$, Doolittle form).
@@ -128,54 +138,75 @@ Here $s_i, e_i, p_i$ are the accrual start, accrual end and payment date of swap
 
 The Jacobian is analytic: $J_{ij} = \sum_k \dfrac{\partial R_i}{\partial P(t_k)}\,\bigl(-P(t_k)\bigr)\,w_j(t_k)$, where $w_j(t) = \partial TR(t)/\partial TR_j$ is the interpolant through the unit vector $e_j$ (`TRInterpolator.tr_weights`). This is exact because the interpolant, including the clamped slope at the cutoff, is linear in the knot values. The constraint rows are constant.
 
-**Result on 2026-11-23.** The solver converges in 4 iterations, with $\max|F| = 1.7\times10^{-16}$ and condition number of $J$ = $5.5\times10^3$. The short-end forwards (continuous, ACT/365) are:
+**Result on 2026-11-23.** The solver converges in 4 iterations, with $\max|F| = 1.2\times10^{-15}$ and condition number of $J$ = $2.8\times10^3$. The short-end forwards (continuous, ACT/365) are:
 
-| Segment | Forward | Set by |
+| Segment | Forward | Quotes that move it most |
 |---|---|---|
-| 11/23/26 – 12/10/26 | 3.974% | Latest SOFR (assumption) |
-| 12/10/26 – 1/28/27 | 4.221% | Sep26 contract |
-| 1/28/27 – 3/18/27 | 4.401% | Dec26 contract |
-| 3/18/27 – 4/29/27 | 4.488% | Mar27 contract + equal steps |
-| 4/29/27 – 6/10/27 | 4.575% | Mar27 contract + equal steps |
-| 6/10/27 – 7/29/27 | 4.603% | Jun27 contract + equal steps |
-| 7/29/27 – 9/16/27 | 4.631% | Jun27 contract + equal steps |
-| 9/16/27 – 11/18/27 | 4.764% | 1Y swap |
-| 11/18/27 – 5/25/28 | 4.565% | 18M swap |
+| 11/23/26 – 12/10/26 | 3.976% | 2W |
+| 12/10/26 – 1/28/27 | 4.241% | 2M |
+| 1/28/27 – 3/18/27 | 4.397% | 4M, 2M |
+| 3/18/27 – 4/29/27 | 4.529% | 5M, 4M |
+| 4/29/27 – 6/10/27 | 4.571% | 6M, 5M |
+| 6/10/27 – 7/29/27 | 4.648% | 6M, 8M |
+| 7/29/27 – 9/16/27 | 4.657% | 10M, 8M |
+| 9/16/27 – 11/18/27 | 4.672% | 1Y, 10M |
+| 11/18/27 – 5/25/28 | 4.565% | 18M |
 
 **Replication set-up** (validation only, `replication_inputs`). One knot at each instrument's last date and $TR$ linear everywhere, which is Bloomberg's "Step Forward (Cont)". It is run on both Bloomberg member sets, futures + OIS (with 11M) and OIS only (1W–50Y), with the same instruments and solver.
 
 #### v. Rationale
 
-- **SOFR curve.** Hull-White volatility is calibrated to SOFR swaptions, Bloomberg's OAS is quoted against S490, and FHLB and MBS investors hedge with SOFR swaps. The curve and the volatilities therefore come from the same market.
-- **Instruments by maturity.** These are the notes' Ch. 12 choice and standard practice: futures are the most liquid instruments in the first year, and swaps are the most liquid beyond it. The Sep27 contract is not used because it overlaps the 1Y swap.
-- **FOMC knots (notes Ch. 12).** The notes state that the forward is a piecewise constant function with discontinuities at the FOMC meeting dates. Steps at instrument maturities instead put jumps where no policy change can happen. Section vi shows that they create a 20 bp forward spike between 9/15 and 10/25/2027. This matters for pricing: the Hull-White drift $\theta(t)$ depends on the slope of $f(0,t)$, so a spurious spike becomes a spurious drift in the tree, the PDE and the Monte Carlo paths.
-- **Dropping 11M.** See ii. The choice follows from the October 2027 meeting having no policy decision; it is not a preference for one data source.
-- **First segment fixed at the latest SOFR (notes Ch. 12).** With FOMC knots, the short end has 8 unknown segments and only 6 quotes. The notes close the gap with two assumptions. Fixing the first segment uses an observed rate instead of a further assumption. Leaving it unknown would require a third ad hoc condition, against the notes' principle.
-- **Equal steps (notes Ch. 12).** The Mar27 and Jun27 contracts each span two FOMC decisions, so each has two new unknown segments. The notes assume equal forward steps in that case; the same rule is applied to both contracts.
+- **SOFR curve.** Hull-White volatility is calibrated to SOFR swaptions, so the curve and the volatilities come from the same market. The issuer side hedges in the same market: FHLBank Indianapolis (2025 Form 10-K) had USD 17.4 billion of bonds swapped to a floating rate with option-matching swaps, most of its swaps being indexed to SOFR or EFFR. Ron (2000, pp. 2–4) recommends the swap curve as a benchmark for agency debt. A Treasury benchmark is also common: Bloomberg's fixed income indices measure OAS against the Treasury curve (index methodology, p. 55), so an OAS here is not comparable with an index OAS.
+- **OIS quotes at the short end, not futures.** All 25 quotes come from one source and one snapshot, they need no convexity adjustment, and OIS at these maturities is actively traded (73.6% of OIS notional reported in the U.S. in 2026 Q1, all currencies, had a tenor up to one year; ISDA, 2026, p. 7). It is also Bloomberg's default S490 member set. The notes and CME prefer futures as the most liquid contract; vi shows why their settlement prices cannot be mixed with these swap quotes.
+- **Which eight quotes.** For each choice of 8 of the 15 quotes up to 1Y, the noise amplification is $\max_k \sum_i |\partial f_k / \partial q_i|$, the largest forward error if every quote is wrong by up to 1 bp. The set used has 14.7, the smallest of the 1,459 choices that determine all 8 segments (others tie with it). Taking the last quote that ends in each segment gives 20.3 (`results/short_end_selection.csv`).
+- **FOMC knots (notes Ch. 12).** The notes state that the forward is a piecewise constant function with discontinuities at the FOMC meeting dates. CME's Term SOFR benchmark makes the same assumption and also places each jump on the day after the announcement (methodology v1.5.1, pp. 10–11), following Heitfield and Park (2019). Steps at instrument maturities instead put jumps where no policy change can happen. This matters for pricing: the Hull-White drift $\theta(t)$ depends on the slope of $f(0,t)$, so a spurious spike becomes a spurious drift in the tree, the PDE and the Monte Carlo paths.
 - **Effective day = decision day + 1.** A decision announced on day $d$ moves the overnight rate from day $d+1$, since it is published at 2 p.m. and the new administered rates apply from the next day. The notes' example puts the step on the meeting date itself; the difference is one day per step.
 - **Global Newton instead of the notes' sequential bootstrap.** In the notes' set-up (whole-year tenors, payment on the knot, no spline during the bootstrap), each new instrument adds one knot and the Jacobian is lower triangular, so the sequential bootstrap is forward substitution. `test_lecture_swaps` checks that the Jacobian is lower triangular in that case. Three features of the real data break this structure:
   1. the 2-day payment delay puts the last payment after its own knot, so the floating leg no longer collapses to $1 - P(T)$;
   2. the cubic spline beyond 3Y is global: every long knot moves every long discount factor;
-  3. the FOMC segments and the equal-step conditions couple neighbouring unknowns.
+  3. most short swaps end inside an FOMC segment, not on a knot, so neighbouring unknowns are coupled.
   
-  The equations and assumptions are the notes'; only the way they are solved changes. Newton's method is not in either set of lecture notes. It is the standard way to solve a square nonlinear system with an available Jacobian, and it is used for global curve fitting in practice (Andersen and Piterbarg, 2010, Vol. I, Ch. 6).
-- **LU with partial pivoting.** LU and $Ax = b$ come from the numerical analysis lectures of 09/17 and Lecture 10, which use the Crout form ($u_{ii} = 1$) without pivoting. The Doolittle form ($l_{ii} = 1$) is used here; it differs from Crout only by a diagonal scaling and is the standard form for pivoting (Golub and Van Loan, Alg. 3.4.1). Pivoting is required here: the equal-step rows have coefficients like $(1, -2, 1)$ and can put a zero on the diagonal.
+  The equations and assumptions are the notes'; only the way they are solved changes. Newton's method is not in either set of lecture notes. The reason for solving the quotes and the interpolation together is in Hagan and West (2006, pp. 92–93): interpolating the swap quotes first would decouple the interpolation from the bootstrap, so they iterate over the whole curve until it converges. They use a fixed-point iteration, not Newton. Newton is this project's choice for the same kind of system, because the Jacobian is available exactly and convergence is quadratic; the check is agreement with `scipy.optimize.root` (viii).
+- **LU with partial pivoting.** LU and $Ax = b$ come from the numerical analysis lectures of 09/17 and Lecture 10, which use the Crout form ($u_{ii} = 1$) without pivoting. The Doolittle form ($l_{ii} = 1$) is used here; it differs from Crout only by a diagonal scaling and is the standard form for pivoting (Golub and Van Loan, Alg. 3.4.1). Pivoting is kept because the matrix is neither symmetric nor diagonally dominant; the equal-step rows of the futures curve have coefficients like $(1, -2, 1)$ and can put a zero on the diagonal.
 - **Analytic Jacobian.** It is exact and needs no extra bootstraps. The notes compute risk by bump-and-revaluate (Ch. 6 and Ch. 12), which is a one-sided finite difference with step 1 bp (numerical analysis Lecture 10, error $O(h)$). It agrees with the analytic sensitivity to 0.5% at 50Y (viii).
 
 #### vi. Alternatives
 
-**Knot structures around 9/16–11/26/2027.** All four structures below reprice every instrument they use to $10^{-16}$. Forwards are in %.
+**Short-end constructions.** Every curve below reprices its own inputs exactly. $\sigma$ is recalibrated for each; OAS at the BVAL mid (`results/short_end_comparison.csv`).
 
-| Structure | 9/16 – 10/25 | 10/25 – 11/18 | 11/18 – 11/26 | After 11/26 | Verdict |
+| Curve | Forward 7/29–9/16/27 | Forward 9/16–11/18/27 | Step on 9/16/27 (bp) | OAS (bp) |
+|---|---|---|---|---|
+| **8 OIS, FOMC knots (used)** | 4.657 | 4.672 | 1.5 | **23.44** |
+| SR3 futures at settlement, FOMC knots (used until 2026-12-25) | 4.631 | 4.764 | 13.3 | 23.70 |
+| SR3 futures at the bid, FOMC knots | 4.671 | 4.673 | 0.2 | 23.45 |
+| Bloomberg S490 default (OIS only) | 4.658 | 4.660 | 0.2 | 23.44 |
+| Bloomberg S490 with futures | 4.622 | 4.753 | 13.1 | 23.65 |
+
+For the two Bloomberg curves, whose knots are at instrument maturities, the forwards are averages over the segment.
+
+**Why the settlement prices were dropped.** Rates in %; the curve-implied rate is the forward on the formal curve plus Bloomberg's convexity adjustment (`results/short_end_futures.csv`):
+
+| Contract | At settlement | At the bid | Implied by the OIS curve | Settlement − curve (bp) | Bid − curve (bp) |
 |---|---|---|---|---|---|
-| Instrument knots after the futures (Bloomberg style), 11M and 1Y kept | 4.822 | 4.643 | 4.643 | 4.565 | 18 bp step on 10/25, a day with no FOMC decision |
-| FOMC knots + extra knot at the 1Y date, 11M and 1Y kept | 4.822 | 4.822 | **4.105** | 4.565 | 72 bp dip over 8 days |
-| **FOMC knots, 11M dropped (used)** | 4.764 | 4.764 | 4.565 | 4.565 | Steps only on 9/16 and 11/18 (FOMC days) |
-| FOMC knots, 1Y dropped | 4.822 | 4.822 | 4.545 | 4.545 | Also steps only on FOMC days, but keeps the less liquid tenor |
+| Dec26 | 4.2800 | 4.2875 | 4.2877 | −0.8 | −0.0 |
+| Mar27 | 4.5000 | 4.5200 | 4.5198 | −2.0 | 0.0 |
+| Jun27 | 4.5850 | 4.6200 | 4.6193 | −3.4 | 0.1 |
+| Sep27 (no convexity adjustment available) | 4.5800 | 4.6250 | 4.6026 | −2.3 | 2.2 |
 
-**Bloomberg's own construction** (instrument knots, linear $TR$, futures + 11M). This is replicated as a check (viii) but not used. It places the 9/15–10/25/2027 forward at 4.82%, between 4.62% and 4.64% on either side, which is a 20 bp spike in a window with no rate decision.
+- CME sets the settlement price from trading between 13:59 and 14:00 Chicago time (Special Executive Report 9062, 2022, p. 3), which is 15:00 in New York. The bid of the same day is up to 4.5 bp away from it, far more than a bid–ask spread, so the two are prices at different times.
+- The three bids that overlap the OIS quotes agree with the OIS curve to 0.1 bp; the settlement prices do not. The most likely explanation of the 13 bp step is therefore a timing mismatch between the futures settlement and the swap quotes, not a market basis. Heitfield and Park (2019, p. 7) name timing as a source of transitory futures–OIS differences. The screens do not show the time of the bid, so this remains an inference.
+- The mismatch was amplified: with the 1Y rate fixed, too low a rate over the futures' 10 months must be made up in the last 63 days.
 
-**OIS only, no futures** (Bloomberg's default member set). This curve has a smooth short end. It is not used because futures are the most liquid short-end instruments and the notes build the curve from them. It is kept as a sensitivity case for Parts III and IV.
+**Held-out quotes.** The seven OIS quotes up to 1Y that are not inputs, priced on the formal curve (`results/short_end_held_out.csv`):
+
+| Quote | 1W | 3W | 1M | 3M | 7M | 9M | 11M |
+|---|---|---|---|---|---|---|---|
+| Error (bp) | −0.44 | 0.48 | 0.47 | −0.01 | 0.05 | 0.02 | −0.02 |
+| Half bid–ask (bp) | 1.00 | 0.24 | 0.32 | 0.31 | 0.26 | 0.27 | 0.30 |
+
+Five of the seven are inside half the bid–ask spread; 3W and 1M are not, and both end around the FOMC day of 12/10 and before year end. The first segment, 3.976%, also agrees with the latest SOFR fixing, 3.974%, which is not an input. This supports the FOMC-step assumption, with one reservation: short OIS quotes may themselves be produced from meeting-date curves, so the check is not fully independent.
+
+**Counter-evidence.** Skov and Skovmand (2021, p. 11) obtain nearly the same term rates from a smooth three-factor model without FOMC jumps, so the steps are a convenient and standard choice, not the only one that fits.
 
 **Other solution methods.**
 
@@ -189,18 +220,16 @@ The Jacobian is analytic: $J_{ij} = \sum_k \dfrac{\partial R_i}{\partial P(t_k)}
 
 #### vii. Assumptions and Limitations
 
-- **Futures–OIS gap.** The futures put the June–September 2027 forward at 4.60–4.63%. The 1Y swap needs 4.76% for 9/16–11/18. The convexity adjustments (at most 0.4 bp) cannot explain a gap of about 13 bp. It reflects a basis between the futures and OIS markets, and in the curve it shows up as a step at the September 15, 2027 meeting. A step there is economically allowed, but its size is partly basis rather than an expected rate change.
-- **Assumption-driven segments.** Four segments (3/18–9/16/2027) rest partly on the equal-step assumption. Other closing rules, for example equal forwards on the two segments, would give a different split between meetings with the same contract averages.
-- **First segment.** It is fixed at a single day's SOFR (11/20/2026). SOFR moves several bp from day to day, and the fixing for the trade date itself is published only the next day. Because the 12/10–12/16 segment is only 6 days long, the forward there moves 3.9 bp for each 1 bp change in the Sep26 contract.
-- **No FOMC steps beyond 11/18/2027.** After the last modeled decision, the forward is constant up to the 18M knot (5/25/2028) and then follows the linear-then-spline interpolation of Section 1.3. The 2028 meetings are not modeled as steps, as in the notes, where the step function gives way to the spline after the last FOMC date covered by the instruments.
-- **11M quote not used.** Its information is lost. The cost is small, because the 1Y swap covers the same segment, but the 11M swap is not repriced: the curve values it 0.70 bp below its mid, slightly outside its 0.60 bp bid–ask spread.
+- **Noise in single forwards.** The forwards between meetings are differences of nearby quotes, so an error of 1 bp in every quote can move one of them by up to 14.7 bp. The discount factors at the quoted maturities, which price the bond, are not amplified in this way. Replacing 4M and 10M by 3M and 9M moves the OAS by less than 0.01 bp.
+- **Timing explanation not confirmed.** The time of the futures bid and of the swap quotes is not on the screens (vi).
+- **Departure from the notes.** The notes' Ch. 12 build the short end from futures. The method (FOMC steps, linear $TR$) is unchanged; only the instruments differ. The futures curve is still built and tested.
+- **No FOMC steps beyond 11/18/2027.** After the last modeled decision, the forward is constant up to the 18M knot (5/25/2028) and then follows the linear-then-spline interpolation of Section 1.3. The steps at the 18M, 2Y and 3Y knots are swap maturities, not policy dates. The January 2028 meeting date is already published but is not used, because no quote separates the rates before and after it. CME likewise allows no jumps more than 18 months ahead (methodology p. 14).
 - **Conventions not modeled.** Projected floating legs ignore the 1-day rate cut-off. Its effect is zero while the forward is constant over the last two days of a period, which holds for all periods except those that end on a knot.
-- **Convexity adjustments taken from Bloomberg.** They are not modeled. A Hull-White estimate with the Part II volatility can check them later.
 - **Holiday calendar.** The Federal Reserve calendar is generated by rule. Future changes to holidays (new holidays, one-off closures) are not known.
 
 #### viii. Testing
 
-`tests/test_bootstrap.py` (15 tests), `tests/test_instruments.py` (7), `tests/test_dates.py` (6), and 5 LU tests in `tests/test_linalg.py`.
+`tests/test_bootstrap.py` (19 tests), `tests/test_instruments.py` (7), `tests/test_dates.py` (7), and 5 LU tests in `tests/test_linalg.py`.
 
 | Check | Result | Test |
 |---|---|---|
@@ -208,7 +237,7 @@ The Jacobian is analytic: $J_{ij} = \sum_k \dfrac{\partial R_i}{\partial P(t_k)}
 | **V2, notes Ch. 12 futures** with FOMC steps, overnight rate and equal steps | $f_1 = 3.889\%$; $f_2$–$f_4$ within 0.004 bp. The notes round $f_1$ before computing $f_2$; with $f_1$ fixed at 3.889%, $f_2$–$f_4$ match to all printed digits | `test_lecture_futures_forwards`, `test_lecture_futures_with_rounded_f1_exact` |
 | Notes' set-up gives a lower-triangular Jacobian (sequential bootstrap = forward substitution) | Upper triangle exactly zero | `test_lecture_swaps` |
 | Analytic Jacobian vs central finite differences, with linear and spline interpolation | Agree to $10^{-7}$ relative | `test_analytic_jacobian_matches_finite_differences` |
-| Newton converges quadratically | 4 iterations: $5.4\times10^{-3}$, $3.4\times10^{-4}$, $5.1\times10^{-6}$, $1.4\times10^{-9}$, $1.7\times10^{-16}$ | `test_newton_converges_quadratically` |
+| Newton converges quadratically | 4 iterations: $5.2\times10^{-3}$, $3.3\times10^{-4}$, $4.8\times10^{-6}$, $1.2\times10^{-9}$, $1.2\times10^{-15}$ | `test_newton_converges_quadratically` |
 | Newton vs `scipy.optimize.root` (benchmark) | Same knots to $10^{-11}$ | `test_newton_matches_scipy_root` |
 | LU with partial pivoting vs `numpy.linalg.solve`; zero leading pivot; $PA = LU$; singular matrix raises | Agree to $10^{-12}$ | `tests/test_linalg.py` |
 | Instrument gradients vs finite differences | Agree to $10^{-7}$ relative | `test_future_gradients`, `test_swap_gradient_with_payment_delay` |
@@ -219,7 +248,10 @@ The Jacobian is analytic: $J_{ij} = \sum_k \dfrac{\partial R_i}{\partial P(t_k)}
 | **Replication:** SWPM 1Y discount factors 0.999782, 0.955066, 0.913033 | First two exact; third 0.913036 | `test_replicates_swpm_1y_discount_factors` |
 | **V3:** every input of the formal curve repriced | $\max|F| < 10^{-12}$ | `test_formal_reprices_every_input` |
 | **V3:** forwards positive; no jump at the 3Y knot | Minimum 2.52% (near 50Y); jump $< 10^{-12}$ | `test_formal_forwards_positive_and_smooth_at_3y` |
-| **V3:** forwards constant between FOMC days; first segment = latest SOFR; equal steps hold | Exact | `test_formal_forwards_step_only_on_fomc_days` |
+| **V3:** forwards constant between FOMC days | Exact | `test_formal_forwards_step_only_on_fomc_days` |
+| **V3:** seven OIS quotes held out of the fit | Largest error 0.48 bp; 0.05 bp from 3M on | `test_formal_prices_held_out_ois` |
+| **V3:** first segment vs the latest SOFR fixing (not an input) | 3.976% vs 3.974% | `test_formal_first_segment_agrees_with_latest_sofr` |
+| **Comparison:** futures curve reprices its inputs, keeps its three assumptions and its earlier forwards | Exact; to the printed digits | `test_futures_curve_assumptions_and_v1_forwards` |
 | **V3:** $\partial TR/\partial q = J^{-1}$ vs rebuilding the curve | Central difference ($h = 10^{-6}$): $10^{-7}$ relative. Notes' one-sided 1 bp bump: within 1%, worst 0.5% at 50Y, the $O(h)$ truncation error of a one-sided difference | `test_quote_sensitivity_matches_bump_and_rebuild` |
 
 What was tried for the 25Y–50Y replication gap: removing the payment delay and observing Saturday holidays on Fridays. Neither removes it. The gap is below 0.006 bp in zero rate and does not affect any conclusion.
@@ -227,9 +259,11 @@ What was tried for the 25Y–50Y replication gap: removing the payment delay and
 **References for this section** (full entries in References):
 
 - Keogh (2024), "Bootstrapping a SOFR curve": OIS par swap pricing condition and the sequential closed-form bootstrap when every payment date is a curve node.
-- FixedIncome2025 notes, Ch. 12: curve instruments, FOMC-step forwards, overnight rate for the first segment, equal-step assumption, joint use of overlapping quotes; Ch. 6: bump-and-revaluate.
+- FixedIncome2025 notes, Ch. 12: FOMC-step forwards; the futures curve kept for comparison (overnight rate for the first segment, equal-step assumption); Ch. 6: bump-and-revaluate.
+- CME Term SOFR methodology (2026), Heitfield and Park (2019): FOMC-step forwards in practice; CME SER 9062 (2022): settlement window.
+- Skov and Skovmand (2021), Ron (2000), ISDA (2026), FHLBank Indianapolis (2026), Bloomberg index methodology: see v and vi.
 - Federal Reserve press release of 2026-11-12: revised 2027 FOMC schedule (no policy decision at the October 26–27 meeting).
-- Andersen and Piterbarg (2010), Vol. I, Ch. 6: global curve construction.
+- Hagan and West (2006), pp. 92–93: solving the quotes and the interpolation together.
 - Golub and Van Loan (2013), Section 3.4: Gaussian elimination with partial pivoting.
 
 ### 1.3 Interpolation
@@ -301,10 +335,10 @@ Four variants were compared on the 2026-11-23 SOFR curve (Section 1.2). Each was
 
 | Variant | Spline knots | End conditions | Forward jump at 3Y | Forward at 50Y | Max zero-rate difference vs C |
 |---|---|---|---|---|---|
-| A (course notes) | All knots | SciPy default (not-a-knot) | 2.0 bp | 2.28% | 0.78 bp (at 45.7Y) |
+| A (course notes) | All knots | SciPy default (not-a-knot) | 1.8 bp | 2.28% | 0.78 bp (at 45.7Y) |
 | B | Knots from 3Y | SciPy default | 2.3 bp | 2.28% | 0.78 bp (at 45.7Y) |
 | **C (used)** | Knots from 3Y | Clamped at 3Y, natural at 50Y | 0.0 bp | 2.52% | — |
-| D | All knots | Natural at both ends | 2.0 bp | 2.52% | 0.10 bp (at 3.4Y) |
+| D | All knots | Natural at both ends | 1.8 bp | 2.52% | 0.09 bp (at 3.4Y) |
 
 Evidence: `results/interpolation_comparison.csv` and `figures/forward_curve_boundary_conditions.png`, generated by `scripts/compare_interpolation.py`.
 
@@ -314,7 +348,7 @@ Why A, B and D were not chosen:
 
 - **A and B (default ends).** At 50Y the forward rate is still falling, to 2.28%, instead of levelling off at 2.52%. No market data beyond 50Y supports the extra decline; it comes only from the last cubic piece. Zero rates differ from C by up to 0.78 bp, at 45.7Y.
 - **B (no clamping).** The forward rate jumps by 2.3 bp at the 3-year cutoff.
-- **A and D (spline through all knots).** The forward still jumps at the cutoff, by 2.0 bp at 3Y, 2.5 bp with a 2Y cutoff and 2.6 bp with a 5Y cutoff, while C stays at zero for every cutoff. D gives almost the same long end as C, but C guarantees continuity by construction and keeps the long end independent of the FOMC-day knots.
+- **A and D (spline through all knots).** The forward still jumps at the cutoff, by 1.8 bp at 3Y, 3.4 bp with a 2Y cutoff and 2.6 bp with a 5Y cutoff, while C stays at zero for every cutoff. D gives almost the same long end as C, but C guarantees continuity by construction and keeps the long end independent of the FOMC-day knots.
 
 **How the short end is computed.** The linear spline through given knots is unique, so the forms below give the same function and differ only in how it is written and evaluated.
 
@@ -342,7 +376,7 @@ Why A, B and D were not chosen:
 | Change | Held fixed | Max zero-rate change | At maturity |
 |---|---|---|---|
 | End conditions: default → clamped + natural (B vs C) | Cutoff = 3Y | 0.78 bp | 45.7Y |
-| Cutoff: 3Y → 2Y | Clamped + natural | 0.47 bp | 2.4Y |
+| Cutoff: 3Y → 2Y | Clamped + natural | 0.48 bp | 2.4Y |
 | Cutoff: 3Y → 5Y | Clamped + natural | 0.15 bp | 4.5Y |
 
 Both choices are small on the SOFR curve, which has 15 knots beyond 3Y; on the 6-knot Treasury curve used earlier the end conditions moved zero rates by 7.4 bp. The end conditions act at the long end and the cutoff only near itself, so interactions between them should be small and one-factor-at-a-time testing is sufficient. Sources: `results/interpolation_comparison.csv` and `results/cutoff_sensitivity.csv` (`--cutoffs 2 3 5`).
@@ -350,9 +384,9 @@ Both choices are small on the SOFR curve, which has 15 knots beyond 3Y; on the 6
 #### vii. Assumptions and Limitations
 
 - **Hump in the long-end forward.** The forward curve peaks at 5.02% near 14Y and falls to 2.52% at 50Y, in all four variants. The cause is in the data: swap rates rise to 4.72% at 20Y and then fall to 4.37% at 50Y. A smooth curve through these quotes must have forwards well below the swap rates at the far end; this is the market's long-end shape, not a spline artifact.
-- **Locality.** Splines with clamped or natural ends are not local: bumping one knot moves the curve at distant maturities. The B-spline basis functions are local, but the coefficients come from a linear solve that involves every knot, so the interpolant is still global. Key-rate durations (Parts III and IV) may therefore show small sensitivities at unrelated tenors.
-- **Cutoff is a judgment call.** 3 years is not derived from data. Moving the cutoff to 2Y or 5Y changes zero rates by at most 0.47 bp, and only near the cutoff (see vi). Its effect on forward rates, which the Hull-White drift depends on, is still to be checked.
-- **Rate before the first knot.** Before the first knot (12/10/2026, the day the December FOMC decision takes effect) the forward rate is constant at the latest SOFR fixing, 3.974% continuous (Section 1.2). This sets the starting short rate of the Hull-White tree and PDE. Neither product has cash flows before 12/10/2026, so the effect on prices is negligible.
+- **Locality.** Splines with clamped or natural ends are not local: bumping one knot moves the curve at distant maturities. Hagan and West (2006, pp. 123, 126) criticize clamped splines for this. The part up to the cutoff is not affected: a 1 bp change in the 5Y, 10Y or 30Y quote leaves the curve up to 3Y, and so the deep-dive bond, unchanged. MBS cash flows beyond 3Y are affected. The B-spline basis functions are local, but the coefficients come from a linear solve that involves every knot, so the interpolant is still global. Key-rate durations (Parts III and IV) may therefore show small sensitivities at unrelated tenors.
+- **Cutoff is a judgment call.** 3 years is not derived from data. The FixedIncome2025 notes (5.3) put it at around 3Y and call it a matter of judgment. Heitfield and Park (2019, pp. 8, 11) set no jumps beyond six months and suggest combining the steps with a parametric curve at longer terms; they do not use a cubic spline and name no cutoff that applies here. Moving the cutoff to 2Y or 5Y changes zero rates by at most 0.48 bp, and only near the cutoff (see vi). Forward rates move by up to 12.3 bp (18M), 6.2 bp (2Y) and 2.8 bp (5Y). The OAS of the deep-dive bond is 23.36 bp with an 18M cutoff, 23.33 with 2Y and unchanged at 23.44 with 5Y, because the bond matures in 2.85 years.
+- **Rate before the first knot.** Before the first knot (12/10/2026, the day the December FOMC decision takes effect) the forward rate is constant at 3.976% continuous, set by the 2W swap (Section 1.2). This sets the starting short rate of the Hull-White tree and PDE. Neither product has cash flows before 12/10/2026, so the effect on prices is negligible.
 - **No pivoting.** The tridiagonal LU solve does not pivot. On the 3Y–50Y SOFR knots every pivot is at least 0.90 times the largest entry of its row and the system is well conditioned (condition number 46.1), checked by `test_spline_lu_without_pivoting_is_safe_on_sofr_knots`; the same check on the Treasury 3–30Y knots gives 0.81 and 24.0 (`test_lu_without_pivoting_is_safe`). Both checks cover the 3Y cutoff only; a 2Y or 5Y cutoff changes the knot set and needs the same check. The dense LU of the bootstrap (Section 1.2) does pivot.
 - **Possible extension.** A monotone convex interpolation (the Treasury's own method) as a benchmark, to measure how much of the long-end hump comes from the spline.
 
@@ -439,14 +473,14 @@ $$
 
 Results (BVAL mid, $\sigma$ = 121.75 bp):
 
-| | Decision on the call date (v1.0) | 5 business days' notice |
+| | Decision on the call date | 5 business days' notice |
 |---|---|---|
-| OAS (bp) | 23.24 | 23.70 |
-| Option cost (bp) | 46.05 | 45.59 |
-| Option value (per 100) | 1.240 | 1.227 |
-| Effective duration (years) | 1.670 | 1.672 |
-| Effective convexity | −51.3 | −51.7 |
-| First critical short rate, without OAS | 4.21% on 9/28/2027 | 4.21% on 9/21/2027 |
+| OAS (bp) | 22.98 | 23.44 |
+| Option cost (bp) | 46.29 | 45.82 |
+| Option value (per 100) | 1.246 | 1.234 |
+| Effective duration (years) | 1.665 | 1.667 |
+| Effective convexity | −51.4 | −51.9 |
+| First critical short rate, without OAS | 4.14% on 9/28/2027 | 4.14% on 9/21/2027 |
 
 #### v. Rationale
 
@@ -461,7 +495,7 @@ Results (BVAL mid, $\sigma$ = 121.75 bp):
 |---|---|
 | Decide on the call date (ignore notice) | Used until 2026-12-25; OAS 0.46 bp lower. Still available with `notice_days = 0` |
 | Discount factor over the notice period from a second PDE solve | Not needed: closed form available in Hull-White |
-| 10 business days' notice | Sensitivity only: OAS 24.16 bp |
+| 10 business days' notice | Sensitivity only: OAS 23.91 bp |
 
 #### vii. Assumptions and Limitations
 
@@ -475,7 +509,7 @@ Results (BVAL mid, $\sigma$ = 121.75 bp):
 |---|---|---|
 | One call date with notice vs closed form (Jamshidian split into zero-coupon exchange options) | $1.4 \times 10^{-5}$ per 100 on the production grid; error ratio above 3 per grid halving | `test_one_call_date_with_notice_matches_closed_form` |
 | Notice dates of the 8 calls (12/20/2028 skips Christmas) | Exact | `test_notice_dates`, `test_subtract_business_days` |
-| `notice_days = 0` gives the v1.0 OAS, 23.2374 bp | To $2 \times 10^{-3}$ bp | `test_zero_notice_reproduces_v1_oas` |
+| `notice_days = 0` on the futures curve gives the v1.0 OAS, 23.2374 bp | To $2 \times 10^{-3}$ bp | `test_zero_notice_reproduces_v1_oas` |
 | OAS rises with notice of 0, 5 and 10 business days | Holds | `test_oas_rises_with_notice` |
 
 ### OAS root finding
@@ -552,21 +586,21 @@ Show what the model adds to risk measurement: compare the effective duration fro
 - Redemption on a call date: coupons paid up to that date plus par, plus accrued interest when the call date is off the coupon cycle (12/28 and 6/28 dates).
 - Yield to worst: the lowest yield over all 8 call dates and maturity.
 - Effective duration: $D_{\text{eff}} = (P_{-} - P_{+})/(2\,\Delta y\,P_0)$, $\Delta y = 25$ bp.
-- Outputs `results/duration_comparison.csv`, `figures/duration_comparison.png` (the yield-to-worst jump is placed where the interpolated PDE price crosses par clean, −39.6 bp).
+- Outputs `results/duration_comparison.csv`, `figures/duration_comparison.png` (the yield-to-worst jump is placed where the interpolated PDE price crosses par clean, −39.8 bp).
 
 Results (years):
 
 | Shift (bp) | Model effective | Yield to worst | To maturity | To first call |
 |---|---|---|---|---|
-| −100 | 1.18 | 0.82 (first call) | 2.61 | 0.82 |
-| −50 | 1.41 | 0.81 (first call) | 2.60 | 0.81 |
+| −100 | 1.17 | 0.82 (first call) | 2.61 | 0.82 |
+| −50 | 1.40 | 0.81 (first call) | 2.60 | 0.81 |
 | 0 (today) | 1.67 | 2.60 (maturity) | 2.60 | 0.81 |
-| +100 | 2.17 | 2.59 (maturity) | 2.59 | 0.80 |
+| +100 | 2.16 | 2.59 (maturity) | 2.59 | 0.80 |
 
 #### v. Rationale
 
 - Yield to worst is the market's quick convention for callables: it assumes the bond is either called on the worst date or never called. At today's price (clean 99.38, below par) the worst date is maturity, so it reports 2.60 years, 56% above the model's 1.67.
-- The worst date switches from maturity to the first call when the clean price crosses par (about −40 bp here), so the convention's duration jumps from 2.60 to 0.81. The model's duration moves smoothly (0.96 to 2.41 over ±175 bp) because it values both outcomes under the calibrated volatility; this is the negative convexity on the previous slide.
+- The worst date switches from maturity to the first call when the clean price crosses par (about −40 bp here), so the convention's duration jumps from 2.60 to 0.81. The model's duration moves smoothly (0.95 to 2.41 over ±175 bp) because it values both outcomes under the calibrated volatility; this is the negative convexity on the previous slide.
 - No new numerics: the yields use the project's Brent solver; the durations use existing PDE prices.
 
 #### vi. Alternatives
@@ -574,7 +608,7 @@ Results (years):
 | Alternative | Status |
 |---|---|
 | Bloomberg YAS yield-to-worst duration as a benchmark | Not in the screenshot set; computed here from the street-convention formula |
-| Effective duration from a finer shift grid | The ±25 bp central difference matches `risk_deep_dive.csv` (1.672); a finer grid would only move the curve slightly |
+| Effective duration from a finer shift grid | The ±25 bp central difference matches `risk_deep_dive.csv` (1.667); a finer grid would only move the curve slightly |
 
 #### vii. Assumptions and Limitations
 
@@ -624,10 +658,10 @@ Results (bp, mid price):
 
 | Bond | Mid price | OAS (ask–bid) | Option cost | Z-spread |
 |---|---|---|---|---|
-| FHLB 5 09/28/29 | 99.3805 | 23.7 (17.2–30.0) | 45.6 | 69.3 |
-| FHLB 4½ 08/27/29 | 98.270 | 37.9 (32.2–43.5) | 25.9 | 63.7 |
-| FHLB 5.22 08/29/29 | 99.686 | 28.7 (23.5–33.7) | 51.1 | 79.8 |
-| FHLB 5 06/29/29 | 99.3815 | 30.7 (25.2–36.2) | 40.4 | 71.1 |
+| FHLB 5 09/28/29 | 99.3805 | 23.4 (17.0–29.8) | 45.8 | 69.3 |
+| FHLB 4½ 08/27/29 | 98.270 | 37.8 (32.1–43.4) | 26.0 | 63.7 |
+| FHLB 5.22 08/29/29 | 99.686 | 28.3 (23.1–33.4) | 51.4 | 79.8 |
+| FHLB 5 06/29/29 | 99.3815 | 30.5 (24.9–35.9) | 40.6 | 71.1 |
 
 #### v. Rationale
 
@@ -647,7 +681,7 @@ Results (bp, mid price):
 
 - One $\sigma$ for all four bonds, calibrated to the deep-dive bond's call dates; the peers' call dates differ by 1–3 months. The $\sigma$ sensitivity of the deep-dive OAS (error budget) shows the size of this effect: a change in $\sigma$ moves each bond's OAS and option cost in opposite directions by the same amount.
 - The model uses at-the-money normal vols. The 4½% bond's call is further out of the money, so a volatility skew would change its option cost more than the others'. Part of its higher OAS may reflect this.
-- BVAL bid/ask are evaluated prices, not trades. At mid the deep-dive bond has the lowest OAS (5.0–14.2 bp below the peers), but its ask–bid OAS range overlaps those of 5.22 08/29/29 and 5 06/29/29; only the gap to the 4½% bond is larger than the bid–ask range.
+- BVAL bid/ask are evaluated prices, not trades. At mid the deep-dive bond has the lowest OAS (4.9–14.3 bp below the peers), but its ask–bid OAS range overlaps those of 5.22 08/29/29 and 5 06/29/29; only the gap to the 4½% bond is larger than the bid–ask range.
 - Issue sizes differ (45–106.5 USD mm); liquidity is not modelled.
 - The short final coupon is computed with 30/360 accrual from the last regular date; the Bloomberg Coupons page was not captured to confirm it.
 
@@ -660,6 +694,229 @@ Results (bp, mid price):
 | Deep-dive cash flows unchanged by the 30/360 coupon formula | Exact | `test_deep_dive_cash_flows_unchanged` |
 | Each peer: model price at the OAS = market dirty price; closed-form discounting at the Z-spread = market dirty price; Z-spread > OAS | To $10^{-6}$ | `test_peer_reprices_at_oas_and_z_spread` |
 
+### Investor analysis: ranking, relative value and hedge
+
+#### i. Purpose
+
+Answer what a buyer of the bond asks: is its spread thin against comparable bonds, does that answer survive other assumptions, how much is lost when rates move, and how is the bond hedged.
+
+#### ii. Overview
+
+`scripts/investor_analysis.py` re-solves the OAS of the four FHLB bonds under other volatilities and issuer behaviour, compares their terms, spreads and risk, and computes key-rate durations and a SOFR swap hedge for the deep-dive bond.
+
+#### iii. Data
+
+Bond terms and BVAL prices as in the peer section; SOFR curve and $\sigma$ from Parts I and II; Treasury par yields of 11/23/2026 (`data/raw/treasury`).
+
+#### iv. Specification
+
+- **Issuer call threshold.** `CallableBond.call_threshold` = $\delta$ (points per 100): on a notice date the issuer calls only where $V > K\,P\,e^{-s\tau} + \delta$. $\delta = 0$ is the optimal rule.
+- **Moneyness** = coupon − forward swap rate from the first call date to maturity.
+- **Treasury spread** = street yield to maturity − par yield interpolated linearly to the maturity; not option-adjusted.
+- **Buy new** = peer OAS at its ask − deep-dive OAS at its ask. **Switch** = peer OAS at its ask − deep-dive OAS at its bid.
+- **Richer by** (model price gap) = market price of the deep-dive bond − its model price at the peer's OAS.
+- **Break-even $\sigma$ gap** = how far $\sigma$ must fall for the deep-dive bond alone before its OAS equals the peer's.
+- **Key rates**: zero-rate bumps at 1, 2 and 3 years, linear in between and flat outside, so that they sum to a parallel shift; ±10 bp central difference at fixed OAS.
+- **Hedge**: pay-fixed annual SOFR par swaps of 1, 2 and 3 years; the notionals solve a $3 \times 3$ system (project LU) that matches the three key-rate DV01s.
+- **Hedged P&L**: instantaneous parallel shift at fixed OAS and $\sigma$; the swaps are repriced in full and not rebalanced.
+- **$\sigma$ per swaption**: each co-terminal swaption fitted on its own.
+- Outputs `results/ranking_robustness.csv`, `results/switch_analysis.csv`, `results/relative_value.csv`, `results/hedge_deep_dive.csv`, `results/hedged_pnl.csv`, `results/swaption_sigma.csv`.
+
+OAS difference against the deep-dive bond at tradable sides (bp):
+
+| | 5.22 08/29/29 | 5 06/29/29 | 4½ 08/27/29 |
+|---|---|---|---|
+| Buy new | +6.2 | +7.9 | +15.1 |
+| Switch out of the deep-dive bond | −6.7 | −4.9 | +2.3 |
+
+The signs are the same with call thresholds of 0.25 and 0.5.
+
+OAS (bp, mid price):
+
+| Case | 5 09/28/29 | 5.22 08/29/29 | 5 06/29/29 | 4½ 08/27/29 |
+|---|---|---|---|---|
+| Base | 23.4 | 28.3 | 30.5 | 37.8 |
+| $\sigma$ × 0.8 | 35.0 | 39.9 | 40.9 | 46.8 |
+| $\sigma$ × 1.2 | 11.7 | 16.6 | 19.8 | 27.9 |
+| Threshold 0.25 | 26.6 | 31.7 | 33.8 | 40.2 |
+| Threshold 0.5 | 31.3 | 36.9 | 40.6 | 43.7 |
+
+Relative value (mid price):
+
+| | 5 09/28/29 | 5.22 08/29/29 | 5 06/29/29 | 4½ 08/27/29 |
+|---|---|---|---|---|
+| Moneyness (bp) | 50 | 72 | 50 | −2 |
+| Effective duration (years) | 1.67 | 1.54 | 1.60 | 1.94 |
+| Treasury spread (bp) | 55 | 67 | 59 | 50 |
+| Z-spread (bp) | 69.3 | 79.8 | 71.1 | 63.7 |
+| Option cost (bp) | 45.8 | 51.4 | 40.6 | 26.0 |
+| OAS (bp) | 23.4 | 28.3 | 30.5 | 37.8 |
+| Deep-dive bond richer by (per 100) | — | 0.08 | 0.12 | 0.24 |
+| Break-even $\sigma$ gap (bp) | — | 10 | 15 | 30 |
+
+Hedge of USD 10 million face: DV01 USD 1,673 per bp; key-rate durations 0.50 / 0.46 / 0.71 years (1Y / 2Y / 3Y); swaps of USD 4.77 / 2.29 / 2.61 million, or USD 5.83 million of the 3Y swap alone; vega −USD 804 per +1 bp of $\sigma$. After the matched swaps the position still loses USD 27,000 / 26,000 for −100 / +100 bp and USD 96,000 / 91,000 for −200 / +200 bp.
+
+#### v. Rationale
+
+- **The conclusion is stated at tradable sides.** Overlapping bid–ask ranges are not a test: a buyer pays both asks, a holder sells at the bid. New money gets more model OAS in all three peers; a holder gains only by moving to the 4½% bond, and only 2 bp.
+- **The level of the OAS is not reliable.** A 20% change in $\sigma$ moves the OAS by about 12 bp, more than twice the gap to the next bond, but moves all four bonds together.
+- **A common $\sigma$ shock is a weak test**, so two tests that treat the bonds differently are added: the call threshold, whose effect depends on moneyness, and the break-even $\sigma$ gap, which moves one bond only.
+- **The two 5% bonds are the cleanest pair**: same moneyness (50 bp) and nearly the same clean price. In the model's decomposition the 7.0 bp OAS gap is 5.2 bp of option cost and 1.8 bp of Z-spread. This is an identity, not evidence of mispricing: the deep-dive bond has one more call date, matures three months later and is more than twice the size, so liquidity could explain a lower OAS.
+- **The break-even $\sigma$ gaps (10, 15, 30 bp) are compared with the spread of the per-swaption $\sigma$ (120.0–123.3 bp)**, not with the calibration RMSE: the RMSE is in swaption normal vol, a different quantity.
+- **Three key rates** span the bond's cash flows, which end in 2.8 years.
+
+#### vi. Alternatives
+
+| Alternative | Status |
+|---|---|
+| Threshold of 1 point per 100 | Not reported: too large to be a plausible refinancing hurdle for this bond, whose call is worth 1.23 |
+| Comparison with yield-to-worst hedging | Not used on the web page: callable desks hedge with option-adjusted duration |
+| Volatility skew by strike | Needs swaption quotes away from the money |
+| Hedging vega with a swaption | Not sized: exposure is reported only |
+
+#### vii. Assumptions and Limitations
+
+- The 0.25 and 0.5 thresholds are scenarios, not estimates of how FHLB behaves.
+- The per-swaption range covers at-the-money quotes only. Skew is not tested and could change the ranking.
+- Callable bonds have their own Bermudan volatility. A U.S. Treasury TBAC example (April 2024, 5-year non-call 1-year) shows it 4 bp below the European market; the same gap here would raise the OAS by about 2 bp.
+- BVAL bid and ask are evaluated prices, so real switching costs may be larger.
+- Four bonds on one date do not support statistical inference.
+- The Treasury spread ignores the call and the difference between par yields and the bond's own cash flows.
+- The hedge is static. The effective duration changes by about 8% for each 25 bp, so the notionals must be reset as rates move. Negative convexity, vega and spread risk are not hedged.
+- The OAS has not been compared with Bloomberg.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| Price rises with the threshold; a threshold never reached gives the no-call price | To $10^{-4}$ | `test_call_threshold_moves_price_from_optimal_call_to_bullet` |
+| Key-rate bumps sum to a parallel shift | To $10^{-14}$ | `test_key_rate_bumps_sum_to_parallel_shift` |
+| Buy-new and switch use the ask and bid sides stated above | Exact | `test_switch_uses_tradable_sides` |
+| The hedged position loses in both directions and by less than 45% of the unhedged move | Holds | `test_hedge_leaves_only_negative_convexity` |
+| Stored results agree with `peer_oas.csv` and `risk_deep_dive.csv`; the deep-dive bond has the lowest OAS in every case | Holds | `test_stored_results_are_consistent` |
+
+### Pricing from comparable bonds
+
+#### i. Purpose
+
+Run the valuation in the evaluator's direction: from the prices of comparable bonds to a price for FHLB 5 09/28/29, without using the bond's own price. The same numbers answer a price challenge.
+
+#### ii. Overview
+
+1. Solve the OAS of five FHLB callables from their BVAL mid prices (callable PDE + Brent).
+2. Fit a least-squares line of OAS on moneyness.
+3. Read the target bond's OAS from the line at its own moneyness.
+4. Price the target bond with the PDE at that OAS.
+5. Check the result against the closest comparable, a line on effective duration, and the recent price gap to the closest comparable.
+
+Implemented in `scripts/pricing_analysis.py`; the line fit is `numerics.regression.fit_line`.
+
+#### iii. Data
+
+- Target and three comparables: as in the peer section.
+- Two more comparables, FHLB 4 03/23/29 and FHLB 4.223 05/07/29 (screenshots 34–39): `data/raw/bloomberg/fhlb_peers_extended_2026-11-23.csv`. Both were already on the project's list of selected bonds in `data/DATA_SOURCES.md`. The sixth bond on that list, FHLB 5.25 10/15/29, is not used: there is no screenshot of it.
+- Daily BVAL bid and ask of all six bonds, 10/30 to 11/23/2026 (HP pages): `data/raw/bloomberg/fhlb_bval_history_2026-10-30_2026-11-23.csv`. Prices after the valuation date (11/24, 11/25) are on the screenshots but are left out.
+- SOFR curve and $\sigma$ from Parts I and II.
+
+#### iv. Specification
+
+With $m_i$ the moneyness of comparable $i$ (coupon − forward swap rate from the first call date to maturity) and $s_i$ its OAS:
+
+$$
+\begin{aligned}
+(\hat\beta_0, \hat\beta_1) &= \arg\min_{\beta_0, \beta_1} \sum_{i=1}^{5} (s_i - \beta_0 - \beta_1 m_i)^2 \\
+\hat s &= \hat\beta_0 + \hat\beta_1 m_{\text{target}} \\
+\hat P &= P_{\text{PDE}}(\hat s) - \text{accrued interest}
+\end{aligned}
+$$
+
+- The line solves the normal equations $X^\top X \beta = X^\top y$ with the project LU; $x$ is centred at its mean. All bonds have equal weight.
+- **Closest comparable**: FHLB 5 06/29/29, same coupon and moneyness. **Average gap**: its mid plus the mean daily gap between the two 5% bonds from 11/2 to 11/20/2026.
+- **Range** = lowest to highest price of the four methods at the calibrated $\sigma$.
+- **Leave-one-out**: each comparable is priced from a line through the other four and compared with its own BVAL mid.
+- **Price challenge**: a quoted clean price is converted to an OAS, and to the parallel rate rise or $\sigma$ rise that would explain it alone with the OAS held at its value at the BVAL mid. The quotes 99.25 and 99.00 are hypothetical.
+- Outputs `results/pricing_comparables.csv`, `pricing_estimates.csv`, `pricing_leave_one_out.csv`, `pricing_challenges.csv`, `pricing_price_gap.csv`.
+
+Comparables (BVAL mid):
+
+| Bond | Moneyness (bp) | Duration (years) | OAS (bp) | Target price at this OAS |
+|---|---|---|---|---|
+| 5.22 08/29/29 | 71.7 | 1.54 | 28.3 | 99.298 |
+| 5 06/29/29 (closest) | 49.6 | 1.60 | 30.5 | 99.262 |
+| 4½ 08/27/29 | −1.6 | 1.94 | 37.8 | 99.136 |
+| 4.223 05/07/29 | −33.3 | 1.89 | 41.3 | 99.073 |
+| 4 03/23/29 | −56.6 | 1.90 | 42.9 | 99.045 |
+
+Target bond (moneyness 49.6 bp; BVAL mid 99.3805, OAS 23.4 bp):
+
+| Method | OAS (bp) | Clean price | Largest residual (bp) |
+|---|---|---|---|
+| **Line on moneyness** | 30.9 | **99.253** | 0.7 |
+| Line on duration | 32.7 | 99.223 | 3.6 |
+| Closest comparable | 30.5 | 99.262 | — |
+| Average gap | 27.1 | 99.319 | — |
+
+The model-implied price is 99.25, range 99.22–99.32, which is 0.13 below the BVAL mid.
+
+| Hypothetical quote | Implied OAS (bp) | Rate rise alone (bp) | $\sigma$ rise alone (bp) | Reading |
+|---|---|---|---|---|
+| 99.25 | 31.2 | 7.7 | 16.2 | On the line (30.9): supported, review the price |
+| 99.00 | 45.4 | 22.0 | 47.2 | Above all five comparables (28.3–42.9): keep, ask for a trade or quote |
+
+#### v. Rationale
+
+- **OAS, not price or yield, is carried from one bond to another**: it removes the value of each bond's own call schedule. Differences in maturity and number of calls are priced by the PDE and are not adjusted a second time.
+- **A line instead of weights.** Weights for individual comparables would be subjective. Bloomberg's BVAL document shows an agency callable priced from a fitted line of OAS over the issuer's callable bonds (Figure 4).
+- **Moneyness on the axis** is a choice of this project; BVAL uses duration. It fits these five bonds better (largest residual 0.7 against 3.6 bp), and it does not depend on the target's price, while its effective duration does. The choice was made after seeing the data, so both results are reported.
+- **The estimate barely depends on $\sigma$**: 99.265 / 99.253 / 99.242 for $\sigma$ × 0.8 / 1 / 1.2, although the OAS level moves by about 11 bp. The same $\sigma$ is used to infer the OAS and to price, so most of its effect cancels.
+- **Regression by the normal equations** is the method of the course (Numerical analysis notes, 10/01, "Regression"). With two parameters and centred $x$ the system is diagonal, so squaring the condition number does no harm.
+
+Comparison with BVAL (public document of March 2024). The method follows its idea and does not reproduce it:
+
+| | BVAL | This project |
+|---|---|---|
+| Benchmark curve | Issuer's own non-callable curve | SOFR OIS |
+| Axis | Duration | Moneyness (duration as a check) |
+| Bonds | Many callables of the issuer | Five |
+| Size and age of issue | Adjusted | Not adjusted |
+
+OAS levels are therefore not comparable with Bloomberg's.
+
+#### vi. Alternatives
+
+| Alternative | Status |
+|---|---|
+| Subjective weights (e.g. 60/30/10 on three bonds) | Rejected: gives 99.26 but the weights cannot be justified from data |
+| Liquidity weights by days observed (S&P Corporate Yield Curve Methodology, 2019) | Needs trade or quote counts, which are not in the data |
+| Line on both moneyness and duration | Not used: three parameters on five points |
+| Issuer curve from non-callable FHLB bonds | Closer to BVAL; no bullet prices in the data |
+
+#### vii. Assumptions and Limitations
+
+- **The inputs are not independent.** All five prices are BVAL evaluations, and BVAL may itself price these bonds from a line of OAS. A close fit shows consistency with BVAL, not that the market trades there. No trades have been checked.
+- The result says the target bond is priced richer than these five bonds imply. It does not show that 99.38 is wrong: a direct quote or trade on the bond, or its larger size (USD 106.5 million against 45–85), could explain the gap.
+- Five bonds on one date do not support statistical inference, and no confidence interval is given.
+- Part of the slope may come from the model. No volatility skew is included, and the slope moves from −0.07 to −0.16 when $\sigma$ goes from × 0.8 to × 1.2.
+- The target lies inside the range of the comparables' moneyness, but only one of them (5.22%) is above it.
+- The average gap starts on 11/2 because the closest comparable fell by 0.43 between 10/30 and 11/2 while the target rose by 0.06; the cause is unknown. On 11/23 the gap was −0.001 against an average of −0.062, but values near zero also occurred on 11/5 and 11/6.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| `fit_line` agrees with `numpy.polyfit` on the project data | To $10^{-10}$ relative | `test_fit_line_matches_numpy_polyfit` |
+| Exact line recovered; residuals orthogonal to $1$ and $x$ | To $10^{-12}$ | `test_fit_line_exact_and_residuals_orthogonal` |
+| Too few points, equal $x$ and unequal lengths rejected | Raises | `test_fit_line_rejects_bad_input` |
+| Price history equals the valuation-date prices of all six bonds | Exact | `test_history_agrees_with_valuation_date_prices` |
+| Terms and cash flows of the two added bonds | Exact | `test_extended_peers_terms` |
+| The target's own OAS does not affect its estimate | Exact | `test_target_price_is_not_an_input` |
+| Stored results agree with `relative_value.csv` and with each other | To $10^{-3}$ | `test_stored_results_are_consistent` |
+| Leave-one-out price errors (moneyness) are inside half the bid–ask spread | Largest 0.029 against 0.080–0.118 | `test_leave_one_out_errors_within_half_bid_ask` |
+| Estimate moves by less than 0.03 for $\sigma$ ± 20% | 0.023 | `test_estimate_barely_depends_on_sigma` |
+| 99.25 lies on the line; 99.00 lies above all comparables | Holds | `test_challenge_quotes_fall_on_both_sides_of_the_peers` |
+
+With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.116) exceeds half the bid–ask spread (0.109).
+
 ## Part IV. Mortgage Pass-Through OAS
 
 *To be written.*
@@ -670,6 +927,11 @@ Results (bp, mid price):
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-25 | 1.2, 1.3 (sources) | Global solution now rests on Hagan and West (2006, pp. 92–93), and the 3Y cutoff on the FixedIncome2025 notes (5.3) and Heitfield and Park (2019). Finastra (2020) and Andersen and Piterbarg (2010) removed; no numbers change | Sources limited to papers, central banks, official documents and the course notes that were read in the original. Finastra is a vendor white paper; the book was not read |
+| 2026-12-25 | 1.2 Bootstrap (short end) | `formal_inputs` now uses 8 OIS quotes (2W, 2M, 4M, 5M, 6M, 8M, 10M, 1Y) on the 8 FOMC segments, with no constraints. The previous curve (4 SR3 futures at settlement, three assumptions) is kept as `futures_inputs`. New `held_out_swaps`, `scripts/compare_short_end.py`, `results/short_end_*.csv`; tests updated. All Part III results and figures recomputed | The futures settle at 15:00 New York time and do not match the swap quotes; this created a 13 bp step on 9/16/2027. At mid: OAS 23.70 → 23.44 bp, option cost 45.59 → 45.82, effective duration 1.672 → 1.667. Price from comparables stays at 99.25 and the deep-dive bond keeps the lowest OAS in every case |
+| 2026-12-25 | 1.2, 1.3 | Statement that Bloomberg's OAS is quoted against S490 removed; effect of the spline cutoff on forwards and OAS added | Bloomberg's index methodology measures OAS against the Treasury curve; the cutoff check was open |
+| 2026-12-25 | III Pricing from comparables | New `scripts/pricing_analysis.py`, `numerics/regression.py` (`fit_line`), `tests/test_pricing_analysis.py`; data `fhlb_peers_extended_2026-11-23.csv` and `fhlb_bval_history_2026-10-30_2026-11-23.csv`; results `pricing_*.csv`. Existing code and results are unchanged | Value the bond from comparables, as an evaluated-pricing desk does, instead of only solving its OAS from a given price. Model-implied price 99.25 (range 99.22–99.32) against the BVAL mid of 99.38 |
+| 2026-12-25 | III Investor analysis | New `scripts/investor_analysis.py` and results `ranking_robustness.csv`, `switch_analysis.csv`, `relative_value.csv`, `hedge_deep_dive.csv`, `hedged_pnl.csv`, `swaption_sigma.csv`; `CallableBond.call_threshold` (0 by default, prices unchanged); `tests/test_investor_analysis.py` | Review feedback: test whether the ranking survives other issuer behaviour and volatility, state richness in price, and give a concrete hedge. The deep-dive bond has the lowest mid OAS in all five cases; new money gets 6–15 bp more in the peers, but switching out pays only for the 4½% bond (+2 bp) |
 | 2026-12-25 | III Call decision | The call is decided on the notice date, 5 business days before each call date (`CallableBond.notice_days`, `pde.issuer_call_notice`, `dates.subtract_business_days`); `call_notice_business_days` added to both FHLB data files; `bond_events` now takes the model and the spread. `results/call_boundary.csv` is on notice dates and also gives the boundary without the OAS. All Part III results and figures recomputed | The terms require at least 5 business days' notice. At mid: OAS 23.24 → 23.70 bp, option cost 46.05 → 45.59 bp, effective duration 1.670 → 1.672. Peers' OAS rise by 0.37–0.47 bp and the deep-dive bond stays the lowest of the four |
 | 2026-12-25 | 1.2 Bootstrap | Section ii: constant expected overnight rate between FOMC effective days is stated as an assumption | The earlier wording said the rate can only change with the FOMC; no numbers change |
 | 2026-12-19 | III OAS root finding | Removed `illinois` from `numerics/roots.py`. `test_oas_brent_agrees_with_illinois` replaced by `test_oas_brent_agrees_with_brentq` (`scipy.optimize.brentq` on the same coarse-grid OAS problem); the Illinois checks in `test_hull_white.py::test_root_finders` removed | Illinois was no longer used by production code; keep `roots.py` to the solvers in use (Newton for Jamshidian, Brent for OAS, Z-spread and yields). The library benchmark follows the project rule for test baselines |
@@ -693,14 +955,24 @@ Results (bp, mid price):
 - Rannacher, R. (1984). Finite element solution of diffusion problems with irregular data. *Numerische Mathematik*, 43, 309–327. (Damping steps after a non-smooth payoff.)
 - Pooley, D., Vetzal, K. and Forsyth, P. (2003). Convergence remedies for non-smooth payoffs in option pricing. *Journal of Computational Finance*, 6(4), 25–40. (Cell averaging and Rannacher smoothing.)
 - d'Halluin, Y., Forsyth, P., Vetzal, K. and Labahn, G. (2001). A numerical PDE approach for pricing callable bonds. *Applied Mathematical Finance*, 8(1), 49–77. (Call condition on the notice date.)
+- U.S. Treasury Borrowing Advisory Committee (April 2024). *TBAC Charge: Callable Bonds*, slide 11. https://home.treasury.gov/system/files/221/TBACCharge2Q22024.pdf
+- Bloomberg (March 2024). *BVAL Government, Supranational, Agency & Investment Grade Corporate Bonds Methodology*, Section 3.2 and Figure 4. https://pdswordpressbucket.s3.ap-southeast-1.amazonaws.com/wp-content/uploads/2025/05/BVAL-Methodology-BBVAL-GSAC1.pdf
+- S&P Global Market Intelligence (October 2019). *Corporate Yield Curve Methodology* (liquidity weights). https://www.spglobal.com/_assets/documents/marketplace/dataset-docs/corporate-cyc.pdf
 - FixedIncome2025 course notes, Ch. 18 "Finite Difference Method" (Crank–Nicolson, Thomas algorithm).
 - FixedIncome2025 course notes, Ch. 5 "Curve Interpolation". https://fixedincome2025.readthedocs.io
-- Numerical analysis course lecture notes: LU and Cholesky decomposition (09/17); interpolating polynomials, Lagrange and Newton forms (10/01); finite-difference methods and solving $Ax = b$ (Lecture 10); B-splines (10/29).
+- Numerical analysis course lecture notes: LU and Cholesky decomposition (09/17); regression by the normal equations (10/01); interpolating polynomials, Lagrange and Newton forms (10/01); finite-difference methods and solving $Ax = b$ (Lecture 10); B-splines (10/29).
 - de Boor, C. (1978). *A Practical Guide to Splines*. Springer. (B-spline derivative formula.)
 - FixedIncome2025 course notes, Ch. 6 "Delta Ladder" and Ch. 12 "SOFR Yield Curve Construction". https://fixedincome2025.readthedocs.io
 - Board of Governors of the Federal Reserve System (2026). Federal Reserve announces revised tentative schedule of FOMC meetings in 2027. Press release, 12 November 2026. https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm
-- Andersen, L. and Piterbarg, V. (2010). *Interest Rate Modeling*, Vol. I. Atlantic Financial Press.
 - Golub, G. and Van Loan, C. (2013). *Matrix Computations*, 4th ed. Johns Hopkins University Press.
+- Heitfield, E. and Park, Y.-H. (2019). Inferring Term Rates from SOFR Futures Prices. FEDS 2019-014, Federal Reserve Board. https://doi.org/10.17016/FEDS.2019.014
+- CME Group Benchmark Administration (January 2026). *CME Term SOFR Reference Rates Benchmark Methodology*, version 1.5.1. https://www.cmegroup.com/market-data/files/cme-term-sofr-reference-rates-benchmark-methodology.pdf
+- CME Group (October 2022). Special Executive Report 9062 (daily settlement procedure of three-month SOFR futures). https://www.cmegroup.com/notices/ser/2022/10/SER-9062.pdf
+- Skov, J. B. and Skovmand, D. (2021). Dynamic Term Structure Models for SOFR Futures. arXiv:2103.11180.
+- Ron, U. (2000). A Practical Guide to Swap Curve Construction. Bank of Canada Working Paper 2000-17. https://doi.org/10.34989/swp-2000-17
+- ISDA (May 2026). *SwapsInfo First Quarter of 2026 Review*. https://www.isda.org/a/yd6iE/SwapsInfo-First-Quarter-of-2026-Review.pdf
+- Federal Home Loan Bank of Indianapolis (2026). Form 10-K for 2025. https://www.sec.gov/Archives/edgar/data/1331754/000133175426000058/fhlbi-20251231.htm
+- Bloomberg. *Fixed Income Index Methodology*. https://assets.bbhub.io/professional/sites/10/Bloomberg-Index-Publications-Fixed-Income-Index-Methodology.pdf
 - Keogh, K. (2024). Bootstrapping a SOFR Curve. Blog post, 31 December 2024. https://keogh.dev/posts/bootstrapping-a-sofr-curve/
 - Hagan, P. and West, G. (2006). Interpolation Methods for Curve Construction. *Applied Mathematical Finance*, 13(2), 89–129.
 - Andersen, L. (2007). Discount Curve Construction with Tension Splines. *Review of Derivatives Research*, 10(3), 227–267.

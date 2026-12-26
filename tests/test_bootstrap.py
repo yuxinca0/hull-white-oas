@@ -3,8 +3,9 @@
 V2 known answers: FixedIncome lecture notes ch.12 (futures with FOMC steps, swaps).
 Solver: analytic Jacobian vs finite differences; Newton vs scipy.optimize.root (benchmark).
 Replication: Bloomberg ICVS curve 490 (versions A and B), TR linear everywhere.
-V3: formal curve reprices every input, positive forwards, no jump at 3Y, FOMC steps,
-    quote sensitivities vs bump-and-rebuild (lecture notes ch.6 and ch.12).
+V3: formal curve reprices every input, positive forwards, no jump at 3Y, FOMC steps, OIS quotes
+    held out of the fit, quote sensitivities vs bump-and-rebuild (lecture notes ch.6 and ch.12).
+Comparison: futures curve (lecture notes ch.12) keeps its assumptions and its v1.0 forwards.
 """
 
 from datetime import date
@@ -16,7 +17,7 @@ from scipy.optimize import root
 from hwoas.curve.bootstrap import _residuals_and_jacobian, bootstrap
 from hwoas.curve.instruments import OISSwap, SOFRFuture, equal_step, fixed_forward
 from hwoas.curve.interpolation import TRInterpolator
-from hwoas.curve.sofr_curve import formal_inputs, replication_inputs, year
+from hwoas.curve.sofr_curve import formal_inputs, futures_inputs, held_out_swaps, last_fixing_forward, replication_inputs, year
 from hwoas.marketdata import sofr as md
 
 
@@ -82,6 +83,12 @@ def test_lecture_swaps():
 @pytest.fixture(scope="module")
 def formal():
     ci = formal_inputs()
+    return ci, bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
+
+
+@pytest.fixture(scope="module")
+def futures_curve():
+    ci = futures_inputs()
     return ci, bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
 
 
@@ -154,7 +161,8 @@ def test_replicates_swpm_1y_discount_factors():
 # ---- V3: formal curve -----------------------------------------------------------------------
 
 def test_formal_reprices_every_input(formal):
-    _, res = formal
+    ci, res = formal
+    assert len(ci.instruments) == len(ci.knots) == 25 and not ci.constraints
     assert np.abs(res.residuals).max() < 1e-12
 
 
@@ -174,11 +182,32 @@ def test_formal_forwards_step_only_on_fomc_days(formal):
         inside = np.linspace(a, b, 7)[1:-1]
         f = res.forward(inside)
         assert np.ptp(f) < 1e-14
+
+
+def test_formal_prices_held_out_ois(formal):
+    """The 7 OIS quotes up to 1Y left out of the fit: within 0.5 bp, and 0.1 bp from 3M on."""
+    _, res = formal
+    err = {s.label: 1e4 * (s.rate(res.df(s.times)) - s.quote) for s in held_out_swaps()}
+    assert set(err) == {"1W", "3W", "1M", "3M", "7M", "9M", "11M"}
+    assert max(abs(v) for v in err.values()) < 0.5
+    assert max(abs(err[k]) for k in ("3M", "7M", "9M", "11M")) < 0.1
+
+
+def test_formal_first_segment_agrees_with_latest_sofr(formal):
+    """The 2W swap alone sets the first segment; the latest fixing is not an input."""
+    _, res = formal
+    assert segment_forwards(res)[0] == pytest.approx(last_fixing_forward(), abs=1e-4)
+
+
+def test_futures_curve_assumptions_and_v1_forwards(futures_curve):
+    ci, res = futures_curve
+    assert np.abs(res.residuals).max() < 1e-12
     f = segment_forwards(res)
     assert f[0] == pytest.approx(365 * np.log1p(0.0392 / 360), abs=1e-15)   # latest SOFR
     # segments: f[k] starts at the k-th FOMC day (f[2] from 1/28, f[3] from 3/18, ...)
     assert f[4] - f[3] == pytest.approx(f[3] - f[2], abs=1e-15)            # Mar27 equal steps
     assert f[6] - f[5] == pytest.approx(f[5] - f[4], abs=1e-15)            # Jun27 equal steps
+    assert 100 * f[:9] == pytest.approx([3.974, 4.221, 4.401, 4.488, 4.575, 4.603, 4.631, 4.764, 4.565], abs=6e-4)
 
 
 def test_quote_sensitivity_matches_bump_and_rebuild(formal):

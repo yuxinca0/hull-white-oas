@@ -1,0 +1,11 @@
+case,method,slope,intercept_bp,max_abs_residual_bp,oas_bp,clean_price
+sigma x 1,line on moneyness_bp,-0.1193,36.8715,0.7208,30.9496,99.2535
+sigma x 1,line on effective_duration,32.0599,-20.7403,3.6455,32.7047,99.2234
+sigma x 1,closest comparable,,,,30.4651,99.2618
+sigma x 1,average price gap,,,,27.0792,99.3194
+sigma x 0.8,line on moneyness_bp,-0.0734,45.2868,1.3701,41.6434,99.2653
+sigma x 0.8,line on effective_duration,17.8509,11.8767,1.4753,42.4914,99.2504
+sigma x 0.8,closest comparable,,,,40.9103,99.2783
+sigma x 1.2,line on moneyness_bp,-0.1558,27.7259,0.3880,19.9902,99.2424
+sigma x 1.2,line on effective_duration,47.6258,-54.9548,5.8211,22.8562,99.1942
+sigma x 1.2,closest comparable,,,,19.8247,99.2452

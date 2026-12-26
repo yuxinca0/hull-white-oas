@@ -1,11 +1,11 @@
 check,k,value,unit,ratio
-domain truncation,3,23.6961110045554,OAS bp (n_sd = k),
-domain truncation,4.5,23.6962252716484,OAS bp (n_sd = k),
-domain truncation,6,23.6962253320729,OAS bp (n_sd = k),
-domain truncation,7.5,23.6962253320797,OAS bp (n_sd = k),
-domain truncation,9,23.6962253320805,OAS bp (n_sd = k),
-Newton bootstrap,0,0.00544239352568591,max|F|,
-Newton bootstrap,1,0.000342746991394582,max|F|,11.5716094812679
-Newton bootstrap,2,5.11341093566847e-06,max|F|,43.5274668409907
-Newton bootstrap,3,1.36101995645843e-09,max|F|,52.0526808169402
-Newton bootstrap,4,1.73472347597681e-16,max|F|,93.6485956970094
+domain truncation,3,23.4443457266388,OAS bp (n_sd = k),
+domain truncation,4.5,23.4444603349909,OAS bp (n_sd = k),
+domain truncation,6,23.4444603956053,OAS bp (n_sd = k),
+domain truncation,7.5,23.4444603956108,OAS bp (n_sd = k),
+domain truncation,9,23.4444603956083,OAS bp (n_sd = k),
+Newton bootstrap,0,0.00522869521277593,max|F|,
+Newton bootstrap,1,0.000331966711573602,max|F|,12.1424935767934
+Newton bootstrap,2,4.82281290557773e-06,max|F|,43.7634288602711
+Newton bootstrap,3,1.21255458451763e-09,max|F|,52.1315297647743
+Newton bootstrap,4,1.22818422099158e-15,max|F|,835.335459937406

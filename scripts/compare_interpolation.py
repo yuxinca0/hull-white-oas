@@ -5,7 +5,7 @@
     C  knots from cutoff, clamped + natural   (used)
     D  all knots, natural at both ends
 
-Inputs: the formal SOFR curve (futures + OIS, FOMC knots; hwoas.curve.sofr_curve.formal_inputs).
+Inputs: the formal SOFR curve (OIS swaps, FOMC knots; hwoas.curve.sofr_curve.formal_inputs).
 Each variant runs its own bootstrap, so every curve reprices all its input instruments.
 Cutoffs are given in years and mapped to the swap knot of that tenor (3 -> the 3Y knot).
 
@@ -135,7 +135,7 @@ def plot(curves: dict[str, TRInterpolator], cutoff: float, trade_date: str, out_
             ax.set(xlabel="Maturity T (years)", ylabel=ylabel)
             ax.set_title(title)
 
-        draw(ax_a, zero, 0.005, T_end, cutoff, "R(0,T) (%)", f"(a) Zero curve, SOFR futures + OIS as of {trade_date}")
+        draw(ax_a, zero, 0.005, T_end, cutoff, "R(0,T) (%)", f"(a) Zero curve, SOFR OIS as of {trade_date}")
         draw(ax_b, fwd, 0.005, T_end, cutoff, "f(0,T) (%)", "(b) Instantaneous forward curve f(0,T) = d[T·R(0,T)]/dT")
         draw(ax_c, fwd, cutoff - 1.5, cutoff + 1.5, cutoff, "f(0,T) (%)",
              f"(c) {round(cutoff)}Y cutoff: clamped end removes the jump")

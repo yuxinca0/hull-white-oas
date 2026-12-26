@@ -1,0 +1,13 @@
+measure,value,unit
+key_rate_duration_1y,0.4978,years
+key_rate_duration_2y,0.4584,years
+key_rate_duration_3y,0.7138,years
+effective_duration,1.6699,years
+dv01,1672.5773,"USD per bp, 10mm face"
+swap_notional_1y,4.7709,"USD mm pay-fixed, 10mm face, key-rate matched"
+swap_notional_2y,2.2874,"USD mm pay-fixed, 10mm face, key-rate matched"
+swap_notional_3y,2.6057,"USD mm pay-fixed, 10mm face, key-rate matched"
+swap_notional_1y_only,16.7258,"USD mm pay-fixed, 10mm face, DV01 matched"
+swap_notional_2y_only,8.5513,"USD mm pay-fixed, 10mm face, DV01 matched"
+swap_notional_3y_only,5.8259,"USD mm pay-fixed, 10mm face, DV01 matched"
+vega,-803.9936,"USD per +1 bp of sigma, 10mm face"

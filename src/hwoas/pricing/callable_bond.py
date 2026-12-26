@@ -23,12 +23,12 @@ def bond_events(model, bond: CallableBond, spread: float, callable_: bool = True
             coupon = cf.get(d, 0.0)
             strike = bond.call_price + (0.0 if d in cf else bond.accrued(d))
             if bond.notice_days == 0:
-                events.append(issuer_call(year(d), strike, coupon))
+                events.append(issuer_call(year(d), strike, coupon, bond.call_threshold))
             else:
                 if coupon:
                     events.append(cashflow(year(d), coupon))
                 events.append(issuer_call_notice(year(bond.notice_date(d)), year(d), strike + coupon,
-                                                 model, spread))
+                                                 model, spread, bond.call_threshold))
         else:
             events.append(cashflow(year(d), cf[d]))
     return events

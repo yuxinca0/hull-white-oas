@@ -1,13 +1,15 @@
 """Build the SOFR curve inputs (instruments, knots, constraints) from the Bloomberg data.
 
-Two set-ups share the same instruments and solver:
+Three set-ups share the same solver:
 
+formal      : the curve used for pricing. SOFR OIS par swaps only. Short-end knots at the days
+              FOMC rate decisions take effect, one OIS quote per segment (SHORT_OIS), no further
+              assumptions. Swap knots after that; cubic spline beyond the 3Y knot.
+futures     : comparison only. FixedIncome lecture notes, chapter 12: SR3 futures at the short
+              end, same knots; the first segment is fixed at the latest SOFR fixing; an equal-step
+              assumption closes each futures quarter that holds two unknown segments.
 replication : knots at each instrument's last date, TR linear everywhere
               (Bloomberg ICVS "Step Forward (Cont)"); used to check the implementation.
-formal      : FixedIncome lecture notes, chapter 12. Short-end knots at the days FOMC
-              rate decisions take effect; the first segment is fixed at the latest SOFR
-              fixing; an equal-step assumption closes each futures quarter that holds two
-              unknown segments. Swap knots after that; cubic spline beyond the 3Y knot.
 
 Curve time: years from the settle (trade) date, ACT/365.
 """
@@ -55,8 +57,11 @@ def realized_growth(fixings, start: date, end: date) -> float:
     return g
 
 
-def futures(version: str = "futures_ois", settle: date = SETTLE) -> list[SOFRFuture]:
-    """The four SR3 contracts used in the curve, quoted as 100 - price - convexity.
+def futures(version: str = "futures_ois", settle: date = SETTLE,
+            price: str = "settlement_price") -> list[SOFRFuture]:
+    """The four SR3 contracts Sep26-Jun27, quoted as 100 - price - convexity.
+
+    price : "settlement_price" or "bid_price" (column of the SR3 file).
 
     Convexity adjustments are those implied by Bloomberg's member rates
     (100 - settlement - Bloomberg rate); the contract already fixing has none.
@@ -68,11 +73,12 @@ def futures(version: str = "futures_ois", settle: date = SETTLE) -> list[SOFRFut
     for bbg, tk in md.FUTURES_TICKERS.items():
         row = sr3.set_index("ticker").loc[tk]
         s, e = row["ref_start"], row["ref_end"]
-        futures_rate = (100.0 - row["settlement_price"]) / 100.0
+        settlement_rate = (100.0 - row["settlement_price"]) / 100.0
+        futures_rate = (100.0 - row[price]) / 100.0
         if s < settle:
             conv, growth = 0.0, realized_growth(fixings, s, settle)
         else:
-            conv, growth = futures_rate - members.loc[bbg, "mid"], 1.0
+            conv, growth = settlement_rate - members.loc[bbg, "mid"], 1.0
         out.append(SOFRFuture(label=row["contract"], start=year(s, settle), end=year(e, settle),
                               accrual=act360(s, e), quote=futures_rate - conv, realized_growth=growth))
         out[-1].end_date = e
@@ -119,32 +125,57 @@ def last_fixing_forward() -> float:
 
 
 CUTOFF_DATE = date(2029, 11, 26)   # 3Y swap knot: linear in TR up to here, cubic spline beyond
-FOMC_UNTIL = date(2027, 11, 30)    # FOMC knots cover the futures and the 1Y swap
+FOMC_UNTIL = date(2027, 11, 30)    # FOMC knots cover the swaps up to 1Y
+
+# One quote per FOMC segment, in segment order.
+SHORT_OIS = ("2W", "2M", "4M", "5M", "6M", "8M", "10M", "1Y")
 
 
-def formal_inputs(drop: tuple[str, ...] = ("11M",)) -> CurveInputs:
-    """Formal curve, FixedIncome lecture notes chapter 12, on the futures + OIS members.
+def _fomc_then_swap_knots(long_swaps: list[OISSwap]):
+    """Knot dates and labels: FOMC effective days up to FOMC_UNTIL, then swap last accrual dates."""
+    fomc = fomc_effective_dates(SETTLE, FOMC_UNTIL)
+    dates = fomc + [s.end_date for s in long_swaps]
+    return dates, [f"FOMC {d:%m/%d/%y}" for d in fomc] + [s.label for s in long_swaps]
 
-    Knots: days FOMC decisions take effect, from 12/10/2026 to 11/18/2027, then the last
-    accrual date of each swap after that.
-    Equations: 4 futures, the swaps not in `drop`, and three assumptions:
+
+def formal_inputs(short: tuple[str, ...] = SHORT_OIS) -> CurveInputs:
+    """Formal curve: SOFR OIS par swaps from Bloomberg's default S490 members.
+
+    Knots: days FOMC decisions take effect, from 12/10/2026 to 11/18/2027 (8), then the last
+    accrual date of each swap from 18M to 50Y (17).
+    Equations: the 8 swaps in `short` and the 17 swaps from 18M to 50Y; no constraints.
+    """
+    ois = {s.label: s for s in swaps("ois")}
+    long_sw = [s for s in ois.values() if s.end_date > FOMC_UNTIL]
+    dates, labels = _fomc_then_swap_knots(long_sw)
+    return CurveInputs([ois[k] for k in short] + long_sw, np.array([year(d) for d in dates]), dates, labels,
+                       [], year(CUTOFF_DATE))
+
+
+def held_out_swaps(short: tuple[str, ...] = SHORT_OIS) -> list[OISSwap]:
+    """The OIS quotes up to 1Y that `formal_inputs(short)` does not use."""
+    return [s for s in swaps("ois") if s.end_date <= FOMC_UNTIL and s.label not in short]
+
+
+def futures_inputs(price: str = "settlement_price", drop: tuple[str, ...] = ("11M",)) -> CurveInputs:
+    """Comparison curve with SR3 futures at the short end, FixedIncome lecture notes chapter 12.
+
+    Same knots as the formal curve.
+    Equations: 4 futures, the swaps from 1Y not in `drop`, and three assumptions:
       - first segment (today to 12/10/2026) fixed at the latest SOFR fixing;
       - equal forward steps across the Mar27 contract (segments from 1/28, 3/18, 4/29);
       - equal forward steps across the Jun27 contract (segments from 4/29, 6/10, 7/29).
     The October 2027 meeting takes no policy decision, so 9/16-11/18/2027 is one segment;
     11M and 1Y both fall in it and cannot both be fitted, hence the default drop of 11M.
     """
-    fut = futures("futures_ois")
     sw = [s for s in swaps("futures_ois") if s.label not in drop]
-    fomc = fomc_effective_dates(SETTLE, FOMC_UNTIL)
-    long_sw = [s for s in sw if s.end_date > FOMC_UNTIL]   # 1Y is fitted by the last FOMC segment
-    knot_dates = fomc + [s.end_date for s in long_sw]
-    labels = [f"FOMC {d:%m/%d/%y}" for d in fomc] + [s.label for s in long_sw]
-    t = [year(d) for d in fomc]
+    dates, labels = _fomc_then_swap_knots([s for s in sw if s.end_date > FOMC_UNTIL])
+    knots = np.array([year(d) for d in dates])
+    t = knots
     constraints = [
         fixed_forward("first segment = latest SOFR", 0.0, t[0], last_fixing_forward()),
         equal_step("equal steps, Mar27 contract", t[1], t[2], t[3], t[4]),
         equal_step("equal steps, Jun27 contract", t[3], t[4], t[5], t[6]),
     ]
-    return CurveInputs(fut + sw, np.array([year(d) for d in knot_dates]), knot_dates, labels,
+    return CurveInputs(futures("futures_ois", price=price) + sw, knots, dates, labels,
                        constraints, year(CUTOFF_DATE))

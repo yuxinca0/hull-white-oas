@@ -1,0 +1,3 @@
+name,cusip,coupon_pct,coupon_frequency,day_count,interest_accrual_date,first_coupon_date,maturity,call_dates,call_notice_business_days,bval_bid_2026-11-23,bval_ask_2026-11-23,source
+FHLB 4 03/23/29,3130B9WB2,4.0,2,30/360,2026-03-23,2026-09-23,2029-03-23,2027-03-23;2027-06-23;2027-09-23;2027-12-23;2028-03-23;2028-06-23;2028-09-23;2028-12-23,5,97.484,97.720,DES (screenshot 34); DES Schedules (35); HP 11/23/26 row (36)
+FHLB 4.223 05/07/29,3130BANW3,4.223,2,30/360,2026-05-07,2026-11-07,2029-05-07,2027-05-07;2027-08-07;2027-11-07;2028-02-07;2028-05-07;2028-08-07;2028-11-07;2029-02-07,5,97.809,98.038,DES (screenshot 37); DES Schedules (38); HP 11/23/26 row (39)

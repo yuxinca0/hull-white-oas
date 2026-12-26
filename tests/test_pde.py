@@ -14,7 +14,7 @@ from scipy.optimize import brentq
 from scipy.special import ndtr
 
 from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs, year
+from hwoas.curve.sofr_curve import formal_inputs, futures_inputs, year
 from hwoas.model.hull_white import HullWhite
 from hwoas.pricing.bonds import SETTLEMENT, days_30_360, load_deep_dive
 from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
@@ -126,10 +126,11 @@ def test_notice_dates(bond):
         date(2028, 9, 21), date(2028, 12, 20), date(2029, 3, 21), date(2029, 6, 21)]
 
 
-def test_zero_notice_reproduces_v1_oas(hw, bond):
-    """notice_days = 0 is the call-date decision of tag v1.0-callable-bond (23.2374 bp at sigma 121.754 bp)."""
+def test_zero_notice_reproduces_v1_oas(bond):
+    """notice_days = 0 on the futures curve is tag v1.0-callable-bond (23.2374 bp at sigma 121.754 bp)."""
     b, p = bond
-    m = HullWhite(hw.curve, A, 0.01217540)
+    ci = futures_inputs()
+    m = HullWhite(bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff), A, 0.01217540)
     assert solve_oas(m, replace(b, notice_days=0), p["hp_mid"]).oas_bp == pytest.approx(23.2374, abs=2e-3)
 
 

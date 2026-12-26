@@ -30,6 +30,7 @@ class CallableBond:
     call_dates: list              # callable at par on these dates
     call_price: float = 100.0
     notice_days: int = 0          # business days of notice before a call date (0 = decide on the call date)
+    call_threshold: float = 0.0   # issuer calls only if it saves more than this (points per 100 face)
 
     def notice_date(self, call_date: date) -> date:
         """Last date on which the issuer can give notice of a call on `call_date`."""

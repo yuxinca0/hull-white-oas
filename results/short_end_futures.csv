@@ -1,0 +1,5 @@
+contract,settlement_rate_pct,bid_rate_pct,curve_implied_rate_pct,settlement_minus_curve_bp,bid_minus_curve_bp
+SR3 Dec26,4.2800,4.2875,4.2877,-0.7673,-0.0173
+SR3 Mar27,4.5000,4.5200,4.5198,-1.9788,0.0212
+SR3 Jun27,4.5850,4.6200,4.6193,-3.4277,0.0723
+SR3 Sep27,4.5800,4.6250,4.6026,-2.2645,2.2355

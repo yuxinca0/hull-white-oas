@@ -34,6 +34,8 @@ Files are in `data/raw/bloomberg/` and are committed to the repository. The CSV 
 
 Not used: screenshot 10 (6M forwards, only partly visible) and screenshot 11 (SWPM valued on 12/17/2026, after the trade date). Screenshot 3 also shows the U26 final settlement of 96.0607 on 12/16/2026. That price is after the trade date, so it is not used either: U26 is priced at its 11/23 settlement of 96.0650.
 
+**Which files the curve uses.** The formal curve is built from version A only (OIS swaps, 25 of its 32 quotes; the other 7 are held out as a check). Version B, the SR3 prices and the SOFR fixings feed the futures curve, which is kept for comparison. The column `used_in_curve` in the SR3 file refers to that futures curve.
+
 **How to read these files**
 
 - *Units:* rates are in percent, as shown on screen. Futures are prices (rate = 100 − price).
@@ -81,6 +83,15 @@ Selected securities are fixed before any OAS is computed. File names and field l
 | Cross-section | FHLB 4.5 08/27/29 | 3130BBW84 |
 | Cross-section | FHLB 5 06/29/29 | 3130BCBW2 |
 | Cross-section | FHLB 5.25 10/15/29 | 3130BCHR7 |
+
+Files typed in from `data/raw/bloomberg/bloomberg_mbs_fhlb_vcub_screenshots_2026-11-23.docx` for the pricing section (each row names its screenshot):
+
+| File | Contents |
+|---|---|
+| `fhlb_peers_extended_2026-11-23.csv` | Terms and 11/23 BVAL bid/ask of FHLB 4 03/23/29 and FHLB 4.223 05/07/29 |
+| `fhlb_bval_history_2026-10-30_2026-11-23.csv` | Daily BVAL bid/ask of the deep-dive bond and five of the bonds above, 16 trading days. 11/24 and 11/25 are on the screenshots but are after the trade date, so they are left out |
+
+FHLB 5.25 10/15/29 has no screenshot and is not used.
 
 **Non-callable FHLB benchmark (bullet):** to be selected, maturity within about three months of 2029-09-28.
 

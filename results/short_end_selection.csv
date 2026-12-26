@@ -1,0 +1,5 @@
+choice,quotes,noise_amplification
+used,2W 2M 4M 5M 6M 8M 10M 1Y,14.7180
+last quote ending in each segment,2W 2M 3M 5M 6M 8M 9M 1Y,20.3191
+quote ending nearest each FOMC day,2W 2M 4M 5M 7M 8M 10M 1Y,14.7549
+minimum over 1459 solvable choices,,14.7180

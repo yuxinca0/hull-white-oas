@@ -44,20 +44,28 @@ def cashflow(t: float, amount: float) -> Event:
     return Event(t, lambda V, x: V + amount)
 
 
-def issuer_call(t: float, strike: float, coupon: float = 0.0) -> Event:
-    """Issuer may redeem at `strike` (after paying `coupon` on that date): V = coupon + min(V, strike)."""
-    return Event(t, lambda V, x: coupon + np.minimum(V, strike), kink=True,
+def _call_rule(V, called, threshold):
+    """Called where V exceeds `called` by more than `threshold` (0: V = min(V, called))."""
+    return np.where(V > called + threshold, called, V)
+
+
+def issuer_call(t: float, strike: float, coupon: float = 0.0, threshold: float = 0.0) -> Event:
+    """Issuer may redeem at `strike` (after paying `coupon` on that date): V = coupon + min(V, strike);
+    with a `threshold`, only when that saves more than `threshold`."""
+    return Event(t, lambda V, x: coupon + _call_rule(V, strike, threshold), kink=True,
                  called=lambda x: np.full_like(x, strike))
 
 
-def issuer_call_notice(t_notice: float, t_call: float, redemption: float, model, spread: float) -> Event:
+def issuer_call_notice(t_notice: float, t_call: float, redemption: float, model, spread: float,
+                       threshold: float = 0.0) -> Event:
     """Issuer decides at t_notice whether to redeem at t_call: V = min(V, redemption * D(x)), with
     D(x) = P(t_notice, t_call | x) exp(-spread (t_call - t_notice)). `redemption` is everything a called
-    bond pays on t_call (call price plus coupon or accrued interest); V already holds that date's coupon."""
+    bond pays on t_call (call price plus coupon or accrued interest); V already holds that date's coupon.
+    With a `threshold`, the issuer redeems only when that saves more than `threshold`."""
     def called(x):
         return redemption * model.zcb(t_notice, t_call, x) * np.exp(-spread * (t_call - t_notice))
 
-    return Event(t_notice, lambda V, x: np.minimum(V, called(x)), kink=True, called=called)
+    return Event(t_notice, lambda V, x: _call_rule(V, called(x), threshold), kink=True, called=called)
 
 
 @dataclass
