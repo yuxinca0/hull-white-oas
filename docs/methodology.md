@@ -516,7 +516,7 @@ At a given expiry the market vol falls by 8 to 11 bp from the 1Y to the 3Y tenor
 #### v. Rationale
 
 - **One factor.** The call depends mainly on one thing: the level of rates to 9/28/2029 on each call date. Pietersz and Pelsser (2005, p. 21) find that single-factor and multi-factor models hedge Bermudan swaptions almost equally well. Counter-evidence: Gatarek and Jabłecki (2021, Section 4) find one-factor Hull-White prices above those of multi-factor models, by almost 15% for a 20-year non-call 10; for their 6-year and 11-year non-call 1 deals the models are close. This bond is a 3-year non-call 1. On this bond a two-factor model moves the OAS by −0.4 bp (vi); it gives the call slightly more value than one factor does, the opposite sign to Gatarek and Jabłecki.
-- **Co-terminal swaptions for $\sigma$.** Exercising the call is like entering the swap that ends at the bond's maturity. Hull and White (2000, p. 11) calibrate a 5-year Bermudan to the 1×4, 2×3, 3×2 and 4×1 swaptions, and Pietersz and Pelsser (2005, p. 6) and Närhi (2026, p. 61) do the same. These sources price Bermudan swaptions; applying the set to a callable bond is this project's step.
+- **Co-terminal swaptions for $\sigma$.** Exercising the call is like entering the swap that ends at the bond's maturity. Hull and White (2000, p. 11) calibrate a 5-year Bermudan to the 1×4, 2×3, 3×2 and 4×1 swaptions, and Pietersz and Pelsser (2005, p. 6) and Närhi (2026, p. 61) do the same. These sources price Bermudan swaptions; applying the set to a callable bond is this project's step. For agency bonds, taking the volatility from the swaption market is current practice according to Kalotay, Yang and Fabozzi (2007).
 - **Co-terminal swaptions do not identify $a$.** With $a$ = 0.01, 0.03, 0.05 and 0.10 their RMSE is 1.12, 1.13, 1.14 and 1.22 bp. Russo and Torri (2019, pp. 15–16) describe the same problem: with one set of co-terminal swaptions the error surface is a long valley, and they advise adding swaptions.
 - **Same expiry, different tenors for $a$.** At one expiry, any level or time dependence of $\sigma$ moves all tenors together, so the fall of the vol with tenor is due to $a$ alone. Domagała (2026, pp. 14–15) uses such a set for $a$. The separate $\sigma$ per expiry keeps the term structure of vol from leaking into $a$: with a single $\sigma$ for all 12 cells, $a$ is 0.0965 and the RMSE is 1.09 bp.
 - **Which 12 cells is a judgment.** Their expiries and tenors enclose the call dates (0.85 to 2.6 years) and the remaining terms (up to 2 years). The estimate is stable inside this block (vi) and not outside it.
@@ -546,13 +546,13 @@ At a given expiry the market vol falls by 8 to 11 bp from the 1Y to the 3Y tenor
 |---|---|---|
 | Piecewise-constant $\sigma(t)$, exact fit to the 8 swaptions | −0.18 bp | Not used: 8 parameters for a 0.2 bp change |
 | Two-factor Gaussian model, exact fit to the 8 swaptions | −0.43 bp (−0.25 bp against $\sigma(t)$) | Not used: small effect, and the correlation is not identified |
-| Swaption expiry on the notice date instead of the call date | −0.1 bp* | Not used |
+| Swaption expiry on the notice date instead of the call date | −0.11 bp (`results/notice_calibration.csv`) | Not used |
 | Leave out swaptions 6 to 8 (tenor below 1Y) | −0.4 bp* | Not used |
 | Vega weights; price errors instead of vol errors | −0.2; −0.3 bp* | Not used |
 | Linear interpolation of total variance in expiry | +0.3 bp* | Not used |
 | `scipy.optimize.least_squares` | — | Test benchmark only |
 
-The first two rows come from `scripts/calibration_alternatives.py` (below). Those marked * are one-off checks that are not in the repository, measured at $a$ = 0.03.
+The first two rows come from `scripts/calibration_alternatives.py` (below), the third from `scripts/pde_checks.py`. Those marked * are one-off checks that are not in the repository, measured at $a$ = 0.03.
 
 **Time-dependent volatility and a second factor** (`results/calibration_alternatives.csv`, `sigma_t.csv`; BVAL mid):
 
@@ -614,7 +614,132 @@ The first two rows come from `scripts/calibration_alternatives.py` (below). Thos
 
 ## Part III. Callable Bond Pricing
 
-*Sections on the PDE and its diagnostics to be written.*
+### Crank-Nicolson PDE solver
+
+#### i. Purpose
+
+Compute the value today of a claim that depends on the short rate and may be ended early by the issuer. It gives the price of the callable bond for a given spread; the OAS section below inverts that price.
+
+#### ii. Overview
+
+The Hull-White pricing PDE is solved backward from maturity on a grid in $x = r - f(0,t)$. Cash flows are added on their dates, and the call condition is applied on each notice date. Time stepping is Crank-Nicolson. The kink of the call condition is cell-averaged, which keeps the convergence regular, and is followed by two implicit-Euler half steps as a safeguard against oscillations. The forward rate enters as its exact average over each step, because it jumps on FOMC days.
+
+#### iii. Data
+
+No data of its own. It takes the curve (Part I), $a$ and $\sigma$ (Part II) and the bond terms (`fhlb_deep_dive_terms_2026-11-23.csv`).
+
+#### iv. Specification
+
+$$
+\begin{aligned}
+V_t + (y(t) - a x)\,V_x + \tfrac12 \sigma^2 V_{xx} - (x + f(0,t) + s)\,V &= 0
+\end{aligned}
+$$
+
+with $s$ the OAS. With $L_h$ the central-difference operator, a step from $t_{n+1}$ back to $t_n$ solves
+
+$$
+\begin{aligned}
+\left(I - \theta\,\Delta t\,L_h\right) V^{n} &= \left(I + (1-\theta)\,\Delta t\,L_h\right) V^{n+1}, & \theta &= \tfrac12
+\end{aligned}
+$$
+
+| Item | Choice |
+|---|---|
+| Space grid | Uniform on $[-L, L]$, $L = 6\sqrt{y(T)}$ (6 standard deviations of $x$ at maturity), $m$ = 400 intervals, $x = 0$ a node |
+| Time grid | A node on every cash-flow and notice date; equal steps of at most 1 day in between |
+| Edges | $V_{xx} = 0$, substituted into the first and last interior rows |
+| $f(0,t)$ | Average over the step, $(\ln P(0,t_n) - \ln P(0,t_{n+1}))/\Delta t$; $y(t)$ at the midpoint |
+| Kink of the call condition | Cell averaging with 16 sub-points; the next step is replaced by two implicit-Euler steps of $\Delta t/2$ |
+| Linear system | Tridiagonal LU without pivoting (`numerics.linalg.solve_tridiagonal`) |
+
+- `pde.solve(model, events, spread, grid)`; the bond is described by `callable_bond.bond_events`.
+- `edges` replaces $V_{xx} = 0$ by given edge values. Only the checks use it.
+
+#### v. Rationale
+
+- **Why a PDE.** Not because it is the most accurate or the fastest method for this bond: with one Gaussian factor and 8 decision dates, quadrature is both (vi). It is kept because it is the method taught in the course and because it needs neither a transition density nor a small number of decision dates. d'Halluin et al. (2001, pp. 51, 71) prefer the PDE to a Green's function integral for the same reason: it still works when the parameters depend on time and no closed form exists. The critical rate is not a reason either, since quadrature gives it too.
+- **Crank-Nicolson.** Second order in time for the cost of one tridiagonal solve per step (FixedIncome2025 notes, 18.1, derived from the trapezoidal rule; numerical analysis notes, Lecture 10 and 09/17).
+- **Cell averaging makes the convergence regular.** The critical rate falls anywhere inside a grid cell, and its position changes from grid to grid. With averaging the error ratio stays between 3.9 and 4.1; without it the ratio jumps between 0.7 and 107 (viii). The price of this is a larger error on the production grid, 0.021 bp against 0.002 bp. It is accepted because a regular error can be estimated and extrapolated and an irregular one cannot.
+- **Rannacher steps are a safeguard here, not a necessity.** Crank-Nicolson does not damp the high-frequency error created by rough data. Rannacher (1984, pp. 311–312) replaces the first steps by implicit Euler and shows that second order returns; for Crank-Nicolson he uses steps of $\Delta t/2$ (p. 312), as here. On this bond they change the OAS by 0.0003 bp. They cost almost nothing and are kept because Crank-Nicolson alone can make delta and gamma oscillate (Pooley, Vetzal and Forsyth, 2003, author's version, p. 8).
+- **Difference from the literature.** Pooley et al. (2003, author's version, pp. 8–9) need both repairs for a digital option, whose payoff jumps. The call condition only has a kink: the value is continuous and its slope jumps (d'Halluin et al., 2001, p. 53). That is milder, and averaging alone is enough. Neither repair is in the course notes.
+- **Average of $f(0,t)$ is this project's choice.** Rannacher (1984, p. 310) places the time nodes on the jump dates. Here $f$ multiplies $V$ and does not depend on $x$, so it contributes only the factor $e^{-\int f\,dt}$. A jump in $f$ therefore leaves $V$ continuous and as smooth in $x$ as before, and the exact average is enough. Adding a node on each of the 10 jumps changes the OAS by −0.0006 bp at 4-day steps and by nothing at 1-day steps, which already fall on those days (`results/pde_jump_nodes.csv`).
+- **$V_{xx} = 0$ at the edges.** For a mean-reverting Gaussian rate no boundary condition is needed as $|r| \to \infty$, because information flows outward there (d'Halluin et al., 2001, p. 59). On a finite grid some closure is still required. $V_{xx} = 0$ is common in practice; Windcliff, Forsyth and Vetzal (2004, author's version, pp. 1, 18) prove a necessary condition for its stability in the Black-Scholes case and support sufficiency by experiments only. It is not in the course notes, which use Dirichlet and Neumann conditions.
+- **No pivoting.** Mean reversion points inward at both edges and $|y - ax|\,\Delta x / \sigma^2$ is at most 0.036, so the matrix is strictly diagonally dominant.
+
+#### vi. Alternatives
+
+**Edge condition** (`results/pde_boundary.csv`; OAS in bp, production step sizes):
+
+| Edges at (standard deviations) | $V_{xx} = 0$ | Closed-form values |
+|---|---|---|
+| 1.5 | 22.6753 | 22.7298 |
+| 2 | 22.6602 | 22.6689 |
+| 3 | 22.6670 | 22.6672 |
+| 4.5 | 22.667186 | 22.667186 |
+| **6 (used)** | 22.667186 | 22.667186 |
+
+**Method** (`results/pde_method_comparison.csv`; error against the extrapolated 22.6886 bp; time of one OAS on one machine):
+
+| Method | OAS (bp) | Error (bp) | Seconds |
+|---|---|---|---|
+| PDE, $m$ = 200 | 22.6030 | −0.086 | 1.4 |
+| **PDE, $m$ = 400 (used)** | 22.6672 | −0.021 | 4.1 |
+| PDE, $m$ = 800 | 22.6832 | −0.005 | 14.2 |
+| Quadrature, 201 nodes | 22.6881 | −0.0005 | 0.03 |
+| Quadrature, 401 nodes | 22.6893 | +0.0007 | 0.03 |
+
+| Alternative | Status |
+|---|---|
+| Quadrature over the notice dates | Used as the independent check, not for production: it needs the Gaussian transition density |
+| Tree | Not implemented. Vachon and MacKay (2024) list trees, PDEs and Monte Carlo as the three classical methods; Bliss and Ronn (1998, p. 243) price callable Treasuries on a binomial lattice |
+| Monte Carlo | Left for Part IV, where path dependence needs it. For early exercise it is usually less efficient (Vachon and MacKay, 2024). A one-off run (8 million paths, not in the repository) agrees with the extrapolated PDE to 0.01 bp |
+| Implicit Euler throughout | First order; used in the ablation only |
+
+Counter-evidence: d'Halluin et al. (2001, p. 66) need fewer nodes for the PDE (330) than for their Green's function integral (1000). They use other models, a 20-year bond and another integration rule.
+
+#### vii. Assumptions and Limitations
+
+- One factor and constant $\sigma$ (Part II). The quadrature check covers $\sigma(t)$ and two factors.
+- The PDE and the quadrature share the curve, the parameters, the bond terms and the zero-coupon bond formula. Their agreement shows that the numerical solution is right, not that the model is.
+- d'Halluin et al. (2001, pp. 65–66) saw no gain from smoothing the data and attribute this to a very small first step after the call date. Here the steps are equal, and cell averaging does help.
+- The time stepping literature read here is from 1984 to 2004. No recent paper in a leading journal was found that tests Crank-Nicolson with Rannacher steps.
+- The 2027-03-28 coupon falls on a Sunday and is not moved; paying it on Monday would change the OAS by about 0.02 bp (one-off check).
+
+#### viii. Testing
+
+Ratio of successive errors (option on the coupon bond, against Jamshidian) and of successive price changes (callable bond) when $\Delta x$ and $\Delta t$ are halved, $m$ = 50 to 1600 (`results/pde_convergence_ablation.csv`); 4 means second order:
+
+| Variant | Option | Callable bond |
+|---|---|---|
+| Crank-Nicolson, no repair | 0.8–15 | 0.8–18 |
+| Smoothing only (cell averaging and Rannacher steps) | 0.7–7.5 | 0.5–34 |
+| Exact average of $f$ only | 1.8–33 | 1.6–14 |
+| **Both (used)** | 3.9–4.1 | 4.0 |
+| Implicit Euler with both | 0.3–1.9 | 1.0–1.8 |
+
+The two parts of the smoothing, switched separately with the exact average of $f$ on, $m$ = 50 to 800 (`results/pde_kink_repairs.csv`):
+
+| Cell averaging | Rannacher steps | Error ratio, option | Ratio of price changes, callable bond | Production OAS (bp) |
+|---|---|---|---|---|
+| No | No | 3.5–33 | 1.1–13 | 22.6909 |
+| No | Yes | 0.7–107 | 2.2–6.4 | 22.6912 |
+| Yes | No | 3.9–4.0 | 3.9–4.0 | 22.6669 |
+| **Yes** | **Yes (used)** | 3.9–4.0 | 3.9–4.1 | 22.6672 |
+
+| Test | Result | Test name |
+|---|---|---|
+| **V2:** zero-coupon bond; bond without the call vs discounted cash flows | To $10^{-8}$; $10^{-6}$ | `test_zero_coupon_bond_matches_curve`, `test_bullet_bond_matches_discounted_cash_flows` |
+| **V2:** European option on the coupon bond, call and put, vs Jamshidian | To $10^{-4}$ per 100 | `test_european_coupon_bond_option_matches_jamshidian` |
+| **V2:** one call date vs bond minus option | To $10^{-4}$ per 100 | `test_one_call_date_equals_bullet_minus_call_option` |
+| Observed order of convergence | Above 1.7 | `test_second_order_convergence` |
+| **V3:** production OAS vs quadrature | To 0.001 bp after extrapolation | `test_quadrature_matches_pde` |
+| Exact edge values at 1.5 standard deviations give the discounted cash flows | To $10^{-5}$ per 100 | `test_closed_form_edges_price_the_bullet` |
+| Closed-form edges vs $V_{xx} = 0$ at 6 standard deviations | To $10^{-9}$ per 100 | `test_edge_condition_does_not_matter_at_six_standard_deviations` |
+| Jumps of $f(0,t)$ before maturity | 10 found | `test_jump_times_are_the_fomc_days_and_two_swap_knots` |
+| Stored results of `scripts/pde_checks.py` | Holds | `test_stored_pde_checks` |
+
+Grid error of the OAS at the production grid: 0.021 bp; moving the edges from 6 to 9 standard deviations: below $10^{-9}$ bp (`results/oas_error_budget.csv`).
 
 ### Call decision and notice period
 
@@ -660,8 +785,9 @@ Results (BVAL mid, $a$ = 0.0854, $\sigma$ = 131.46 bp):
 #### v. Rationale
 
 - **Follows the contract.** With notice, the issuer decides on less information, so the option is worth less and the OAS is higher at the same price.
+- **The issuer calls when it pays to.** The FHLBanks' combined financial report for 2024 (p. 75; the 2025 report repeats it on p. 67) says that a hedged callable bond is typically called when the call feature of the swap is exercised, and an unhedged one when it can be replaced at a lower cost. Kalotay, Yang and Fabozzi (2007) report that refunding efficiency (savings divided by the option value given up) is widely used for agency calls, and that sophisticated issuers are reluctant to call below 100%, which is the optimal rule. For the Treasury, Bliss and Ronn (1998, pp. 235–237, 243) find the call record reasonably optimal on balance.
 - **Minimum notice is the right date.** The terms allow earlier notice, but waiting until the last permitted date never costs the issuer anything, because it only adds information.
-- **Established method.** d'Halluin, Forsyth, Vetzal and Labahn (2001) also take the smaller of the two values on the notice date, with the call price plus coupon discounted from the call date. They obtain the discount factor from the PDE; here the Hull-White closed form gives it directly, with no extra solve.
+- **Established method.** d'Halluin, Forsyth, Vetzal and Labahn (2001, p. 53) also take the smaller of the two values on the notice date, with the call price plus coupon discounted from the call date. They obtain the discount factor from the PDE; here the Hull-White closed form gives it directly, with no extra solve.
 - **Discounting includes the spread.** Both sides of the comparison are obligations of the same issuer, so both are discounted at the short rate plus $s$.
 
 #### vi. Alternatives
@@ -671,10 +797,26 @@ Results (BVAL mid, $a$ = 0.0854, $\sigma$ = 131.46 bp):
 | Decide on the call date (ignore notice) | Used until 2026-12-25; OAS 0.50 bp lower. Still available with `notice_days = 0` |
 | Discount factor over the notice period from a second PDE solve | Not needed: closed form available in Hull-White |
 | 10 business days' notice | Sensitivity only: OAS 23.18 bp |
+| Swaptions that expire on the notice date in the calibration | Not used: OAS −0.11 bp with the swap still starting on the call date, −0.02 bp with both moved (`results/notice_calibration.csv`) |
+
+**Other call rules** (`results/call_behaviour.csv`; OAS in bp at the BVAL mid):
+
+| Rule | 5 09/28/29 | 4½ 08/27/29 | 5.22 08/29/29 | 5 06/29/29 |
+|---|---|---|---|---|
+| **Optimal (used)** | 22.67 | 37.10 | 27.44 | 29.51 |
+| Follows a cancellable swap, floating spread 0 / 20 / 50 bp | 23.56 / 22.68 / 23.69 | 39.23 / 37.54 / 37.28 | 28.79 / 27.55 / 28.17 | 30.96 / 29.67 / 30.05 |
+| Pays 0.10 / 0.25 / 0.375 per 100 to refinance | 22.75 / 23.11 / 23.60 | 37.19 / 37.58 / 38.07 | 27.53 / 27.92 / 28.42 | 29.61 / 30.06 / 30.64 |
+| Calls with probability 90% / 75% / 50% when it should | 23.66 / 25.63 / 31.21 | 37.62 / 38.67 / 41.66 | 28.64 / 31.01 / 37.64 | 30.49 / 32.42 / 37.82 |
+
+- **The OAS is a lower bound with respect to issuer behaviour.** The optimal rule gives the lowest bond value at any spread, so every other rule needs a higher OAS to match the same price.
+- The first bond keeps the lowest OAS in every row.
+- The cancellable-swap rule is this project's own model of the statement in the financial report. The floating spread of the actual swap, and whether this bond is swapped at all, are not known. The 0.375 is the transaction cost in the agency example of Kalotay et al. (2007).
 
 #### vii. Assumptions and Limitations
 
-- The issuer always gives notice on the last permitted date and calls whenever that is cheaper on the model. Refinancing costs and slower or partial calls are not modelled.
+- The issuer always gives notice on the last permitted date and calls whenever that is cheaper on the model. Refinancing costs and slower calls enter only as the sensitivities in vi; partial calls are not modelled.
+- **No data on how promptly agencies call.** No study of it was found, and the FHLBanks' call history has not been collected. Evidence against prompt calls exists for other issuers: Bliss and Ronn (1998, p. 237) count 11 Treasury bonds with suboptimal decisions in 1932–1971, and Chen, Cohen and Liu (2022, working paper, p. 10) report that over 70% of the municipal bonds callable in 2018 were not called within a year.
+- Calls can also come too early: Kalotay et al. (2007) show that the usual efficiency formula overstates efficiency when the new bond is callable, which leads to premature calls.
 - Call payments are placed on the unadjusted call date, also when it is not a business day.
 - Each co-terminal swaption still expires on the call date, not on the notice date.
 
@@ -686,6 +828,9 @@ Results (BVAL mid, $a$ = 0.0854, $\sigma$ = 131.46 bp):
 | Notice dates of the 8 calls (12/20/2028 skips Christmas) | Exact | `test_notice_dates`, `test_subtract_business_days` |
 | `notice_days = 0` on the futures curve gives the v1.0 OAS, 23.2374 bp | To $2 \times 10^{-3}$ bp | `test_zero_notice_reproduces_v1_oas` |
 | OAS rises with notice of 0, 5 and 10 business days | Holds | `test_oas_rises_with_notice` |
+| Critical rates vs `results/call_boundary.csv` | To $10^{-4}$ | `test_critical_rates_match_the_stored_boundary` |
+| Every other call rule gives a higher OAS; probability 100% gives the optimal rule | Holds; $10^{-8}$ bp | `test_optimal_rule_gives_the_lowest_oas` |
+| Forward-starting swaption vol: spot-start case vs Jamshidian; 7-day lag vs `scipy.integrate.quad` | To $10^{-5}$; $2 \times 10^{-6}$ relative | `test_forward_start_vol_reduces_to_the_spot_start_formula`, `test_forward_start_vol_matches_scipy_quad` |
 
 ### OAS root finding
 
@@ -1102,6 +1247,7 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-26 | III PDE, call decision; II (one row, one source) | New sections "Crank-Nicolson PDE solver" and "Other call rules". New `scripts/pde_checks.py`, `tests/test_pde_checks.py` and results `pde_boundary.csv`, `pde_jump_nodes.csv`, `pde_kink_repairs.csv`, `pde_method_comparison.csv`, `notice_calibration.csv`, `call_behaviour.csv`. `pde.solve` gains the optional argument `edges`, used by checks only. No production number changes | The PDE section was missing. The reason for using a PDE is corrected: quadrature is faster and more accurate for this bond. Cell averaging and the Rannacher steps are now tested separately: averaging alone is enough on this bond. The notice-date effect was a one-off calculation at $a$ = 0.03 and is now reproducible. The assumption of optimal calls now has sources and a range: +0.0 to +1.0 bp for a swap-driven rule or refinancing costs, +8.5 bp if half of the optimal calls are missed |
 | 2026-12-25 | II Calibration (alternatives) | New `model/gaussian.py`, `pricing/quadrature.py`, `scripts/calibration_alternatives.py`, `tests/test_gaussian.py`; results `calibration_alternatives.csv`, `sigma_t.csv`, `quadrature_check.csv`. Existing code and results unchanged | The $\sigma(t)$ and two-factor checks were one-off calculations and could not be reproduced from the repository. Redone at $a$ = 0.0854: −0.18 and −0.43 bp on the OAS. The new pricer also confirms the PDE to 0.001 bp |
 | 2026-12-25 | II Calibration ($a$) | $a$ is estimated from 12 VCUB swaptions (9M–3Y × 1Y–3Y, one $\sigma$ per expiry) instead of fixed at 0.03: new `calibrate_mean_reversion`, `vcub_swaptions` and `calibrate` in `model/calibration.py`; all scripts take $a$ and $\sigma$ from `calibrate`. New `scripts/mean_reversion.py` and results `mean_reversion.csv`, `mean_reversion_fit.csv`, `vol_level.csv`. The $a$ range in the error budget is now 0.03 to 0.10 (was 0.01 to 0.05). Part II written. All Part III results and figures recomputed | $a$ = 0.03 did not fit the swaptions that surround this bond (RMSE 2.48 bp against 0.43). $a$ 0.03 → 0.0854, $\sigma$ 121.76 → 131.46 bp. At mid: OAS 23.44 → 22.67 bp, option cost 45.82 → 46.60, effective duration 1.667 → 1.662. Price from comparables 99.253 → 99.256; the deep-dive bond keeps the lowest OAS in every case |
 | 2026-12-25 | 1.2, 1.3 (sources) | Global solution now rests on Hagan and West (2006, pp. 92–93), and the 3Y cutoff on the FixedIncome2025 notes (5.3) and Heitfield and Park (2019). Finastra (2020) and Andersen and Piterbarg (2010) removed; no numbers change | Sources limited to papers, central banks, official documents and the course notes that were read in the original. Finastra is a vendor white paper; the book was not read |
@@ -1129,9 +1275,15 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds
 
 - Brent, R. (1973). *Algorithms for Minimization without Derivatives*. Prentice-Hall, Ch. 4. (Brent's root-finding method.)
 - QuantLib, `ql/experimental/callablebonds/callablebond.cpp` (`CallableBond::OAS` uses the `Brent` solver). https://github.com/lballabio/QuantLib
-- Rannacher, R. (1984). Finite element solution of diffusion problems with irregular data. *Numerische Mathematik*, 43, 309–327. (Damping steps after a non-smooth payoff.)
-- Pooley, D., Vetzal, K. and Forsyth, P. (2003). Convergence remedies for non-smooth payoffs in option pricing. *Journal of Computational Finance*, 6(4), 25–40. (Cell averaging and Rannacher smoothing.)
-- d'Halluin, Y., Forsyth, P., Vetzal, K. and Labahn, G. (2001). A numerical PDE approach for pricing callable bonds. *Applied Mathematical Finance*, 8(1), 49–77. (Call condition on the notice date.)
+- Rannacher, R. (1984). Finite element solution of diffusion problems with irregular data. *Numerische Mathematik*, 43, 309–327. https://eudml.org/doc/132904 (Damping steps after a non-smooth payoff; pp. 309–313 read, the proofs were not.)
+- Pooley, D., Vetzal, K. and Forsyth, P. (2003). Convergence remedies for non-smooth payoffs in option pricing. *Journal of Computational Finance*, 6(4), 25–40. Page numbers are those of the author's version of June 2002, https://cs.uwaterloo.ca/~paforsyt/report.pdf (Cell averaging and Rannacher steps; delta and gamma oscillations.)
+- Windcliff, H., Forsyth, P. and Vetzal, K. (2004). Analysis of the stability of the linear boundary condition for the Black-Scholes equation. *Journal of Computational Finance*, 8(1). Page numbers are those of the author's version of October 2003, https://cs.uwaterloo.ca/~paforsyt/bc.pdf
+- d'Halluin, Y., Forsyth, P., Vetzal, K. and Labahn, G. (2001). A numerical PDE approach for pricing callable bonds. *Applied Mathematical Finance*, 8(1), 49–77. (Call condition on the notice date, boundary conditions, time stepping.)
+- Bliss, R. and Ronn, E. (1998). Callable U.S. Treasury Bonds: Optimal Calls, Anomalies, and Implied Volatilities. *Journal of Business*, 71(2), 211–252. https://doi.org/10.1086/209743
+- Kalotay, A., Yang, D. and Fabozzi, F. (2007). Refunding efficiency: a generalized approach. *Applied Financial Economics Letters*, 3(3), 141–146. https://doi.org/10.1080/17446540600771076 (Read as web text without page numbers.)
+- Vachon, M.-C. and MacKay, A. (2024). A unifying approach for the pricing of debt securities. *Quantitative Finance*, 24(12), 1747–1772. https://doi.org/10.1080/14697688.2024.2423686 (Read in the arXiv version, 2403.06303v3: introduction and Section 6.)
+- Chen, H., Cohen, L. and Liu, W. (2022). Calling All Issuers: The Market for Debt Monitoring. NBER Working Paper 29790. https://www.nber.org/papers/w29790
+- Federal Home Loan Banks Office of Finance. *Combined Financial Report* for 2024 and for 2025. https://cdn.fhlb-of.com/files/Complete%20Combined%20Financial%20Reports/2024Q4CFR.pdf
 - U.S. Treasury Borrowing Advisory Committee (April 2024). *TBAC Charge: Callable Bonds*, slide 11. https://home.treasury.gov/system/files/221/TBACCharge2Q22024.pdf
 - Bloomberg (March 2024). *BVAL Government, Supranational, Agency & Investment Grade Corporate Bonds Methodology*, Section 3.2 and Figure 4. https://pdswordpressbucket.s3.ap-southeast-1.amazonaws.com/wp-content/uploads/2025/05/BVAL-Methodology-BBVAL-GSAC1.pdf
 - S&P Global Market Intelligence (October 2019). *Corporate Yield Curve Methodology* (liquidity weights). https://www.spglobal.com/_assets/documents/marketplace/dataset-docs/corporate-cyc.pdf

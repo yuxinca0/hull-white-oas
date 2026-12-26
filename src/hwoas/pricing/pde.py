@@ -7,7 +7,8 @@ s = option-adjusted spread added to the short rate (0 for pure model prices).
 Discretization:
 - Uniform x grid on [-L, L], L = n_sd * sqrt(y(T)) (the std. dev. of x at the last date);
   central differences; at both edges V_xx = 0 (V linear), substituted into the first and
-  last interior rows so the system stays tridiagonal.
+  last interior rows so the system stays tridiagonal. `edges` replaces this by given edge values
+  (Dirichlet); it is used by checks only.
 - Time: nodes at every event date (cash flow, call decision, option expiry), equal steps of at most
   dt_max in between; Crank-Nicolson (theta = 1/2). y(t) is taken at the step midpoint; f(0,t)
   enters as its exact average over the step, (ln P(0,t_lo) - ln P(0,t_hi)) / dt, because f
@@ -78,8 +79,10 @@ class Grid:
     n_sub: int = 16       # sub-points per cell for the averaging
 
 
-def solve(model, events: list[Event], spread: float = 0.0, grid: Grid = Grid()) -> float:
-    """Value at t = 0, x = 0 of the claim defined by `events` (zero after the last event)."""
+def solve(model, events: list[Event], spread: float = 0.0, grid: Grid = Grid(),
+          edges: Callable[[float, np.ndarray], np.ndarray] | None = None) -> float:
+    """Value at t = 0, x = 0 of the claim defined by `events` (zero after the last event).
+    `edges(t, x)`, if given: values V(t+) at the two edges x = [-L, L], before any event at t is applied."""
     if grid.m % 2:
         raise ValueError("m must be even so that x = 0 is a grid node")
     events = sorted(events, key=lambda e: e.t)
@@ -101,22 +104,30 @@ def solve(model, events: list[Event], spread: float = 0.0, grid: Grid = Grid()) 
         lo = sig2 / (2 * dx * dx) - mu / (2 * dx)
         di = -sig2 / (dx * dx) - r
         up = sig2 / (2 * dx * dx) + mu / (2 * dx)
-        # boundary rows with V_0 = 2V_1 - V_2 and V_m = 2V_{m-1} - V_{m-2}
         d_eff, u_eff, l_eff = di.copy(), up.copy(), lo.copy()
-        d_eff[0] += 2 * lo[0]
-        u_eff[0] -= lo[0]
-        d_eff[-1] += 2 * up[-1]
-        l_eff[-1] -= up[-1]
+        if edges is None:
+            # boundary rows with V_0 = 2V_1 - V_2 and V_m = 2V_{m-1} - V_{m-2}
+            d_eff[0] += 2 * lo[0]
+            u_eff[0] -= lo[0]
+            d_eff[-1] += 2 * up[-1]
+            l_eff[-1] -= up[-1]
         Vi = V[1:-1]
         LV = d_eff * Vi
         LV[1:] += l_eff[1:] * Vi[:-1]
         LV[:-1] += u_eff[:-1] * Vi[1:]
         rhs = Vi + (1 - theta) * dt * LV
+        if edges is not None:
+            e = edges(t_lo, x[[0, -1]])
+            rhs[0] += dt * lo[0] * ((1 - theta) * V[0] + theta * e[0])
+            rhs[-1] += dt * up[-1] * ((1 - theta) * V[-1] + theta * e[1])
         new = solve_tridiagonal(-theta * dt * l_eff[1:], 1 - theta * dt * d_eff, -theta * dt * u_eff[:-1], rhs)
         out = np.empty_like(V)
         out[1:-1] = new
-        out[0] = 2 * new[0] - new[1]
-        out[-1] = 2 * new[-1] - new[-2]
+        if edges is None:
+            out[0] = 2 * new[0] - new[1]
+            out[-1] = 2 * new[-1] - new[-2]
+        else:
+            out[[0, -1]] = e
         return out
 
     V = np.zeros_like(x)

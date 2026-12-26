@@ -26,6 +26,7 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 | V2 | Bootstrap | Sep26 contract: realized SOFR + 96.0650 → stub rate, $P(12/16)$ | 3.98831% (Bloomberg 3.98829%); 0.997458 | $3 \times 10^{-7}$ | Pass | `tests/test_instruments.py` |
 | V2 | Tree, PDE | Non-callable bond price vs closed form | — | TBD | Pending | — |
 | V2 | PDE | One call date with 5 business days' notice vs closed form (per 100) | $1.4 \times 10^{-5}$ | $10^{-4}$ | Pass | `tests/test_pde.py` |
+| V2 | PDE | Exact edge values at 1.5 standard deviations: bond without the call vs discounted cash flows (per 100) | Within tolerance | $10^{-5}$ | Pass | `tests/test_pde_checks.py` |
 | V2 | Calibration | Recover known $a$ and $\sigma$ from model-generated swaption vols | $a$ to $10^{-6}$, $\sigma$ to $10^{-9}$ relative | $10^{-6}$; $10^{-9}$ | Pass | `tests/test_hull_white.py` |
 | V3 | Bootstrap | Max repricing error of the 25 curve instruments (formal curve) | $1.2 \times 10^{-15}$ | $10^{-12}$ | Pass | `tests/test_bootstrap.py` |
 | V3 | Curve | Minimum forward rate, 0–50Y | 2.52% (near 50Y) | > 0 | Pass | `tests/test_bootstrap.py` |
@@ -45,6 +46,7 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 | Benchmarking | Bootstrap | Short-end construction: 8 OIS vs SR3 futures at settlement and at the bid, all on FOMC knots | Step on 9/16/2027: 1.5, 13.3 and 0.2 bp; OAS 22.67, 22.92 and 22.67 bp | Reported | Reported | `scripts/compare_short_end.py`, Section 1.2 vi |
 | Benchmarking | Interpolation | Four spline end-condition variants (0–50Y) | Variant C: no jump at 3Y, forward 2.52% at 50Y; A/B: 1.8/2.3 bp jump, 0.78 bp zero-rate difference at 45.7Y | Reported | Reported | `scripts/compare_interpolation.py` |
 | Benchmarking | Callable bond | PDE vs Monte Carlo + LSM price difference | — | < 2 MC standard errors | Pending | — |
+| Sensitivity | Callable bond | OAS under other call rules (cancellable swap, refinancing cost, missed calls) | +0.0 to +1.0 bp; +1.0 to +8.5 bp for 10% to 50% missed calls; the bond keeps the lowest OAS of the four | Reported | Reported | `results/call_behaviour.csv`, `scripts/pde_checks.py` |
 | Benchmarking | Callable bond, MBS | Model OAS vs Bloomberg OAS on the trade date | — | Reported | Pending | — |
 | Outcomes analysis | Prepayment | Backtest of model CPR vs actual CPR, last 6 months | — | Beats "last month's speed" baseline | Pending | — |
 | Outcomes analysis | Callable cross-section | Leave-one-out valuation error | — | Reported (32nds) | Pending | — |
