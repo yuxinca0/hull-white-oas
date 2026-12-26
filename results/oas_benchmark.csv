@@ -1,0 +1,13 @@
+benchmark,a,sigma_bp,bond,oas_bp,oas_semiannual_bp,z_spread_bp,option_cost_bp,zero_rate_at_maturity_pct
+SOFR (production),0.0854,131.4551,FHLB 5 09/28/29,22.6672,23.1925,69.2683,46.6011,4.4688
+SOFR (production),0.0854,131.4551,FHLB 4.5 08/27/29,37.1040,37.9782,63.7339,26.6299,4.4717
+SOFR (production),0.0854,131.4551,FHLB 5.22 08/29/29,27.4384,28.0780,79.7832,52.3448,4.4715
+SOFR (production),0.0854,131.4551,FHLB 5 06/29/29,29.5131,30.2036,71.0745,41.5613,4.4774
+"Treasury, a and sigma of the SOFR case",0.0854,131.4551,FHLB 5 09/28/29,12.3325,12.6255,53.3724,41.0399,4.6336
+"Treasury, a and sigma of the SOFR case",0.0854,131.4551,FHLB 4.5 08/27/29,25.3511,25.9612,48.4350,23.0840,4.6296
+"Treasury, a and sigma of the SOFR case",0.0854,131.4551,FHLB 5.22 08/29/29,18.1882,18.6226,64.5355,46.3473,4.6298
+"Treasury, a and sigma of the SOFR case",0.0854,131.4551,FHLB 5 06/29/29,20.4633,20.9524,57.1895,36.7262,4.6214
+"Treasury, recalibrated to the same vols",0.0861,131.2872,FHLB 5 09/28/29,12.4524,12.7482,53.3724,40.9201,4.6336
+"Treasury, recalibrated to the same vols",0.0861,131.2872,FHLB 4.5 08/27/29,25.4461,26.0585,48.4350,22.9890,4.6296
+"Treasury, recalibrated to the same vols",0.0861,131.2872,FHLB 5.22 08/29/29,18.3074,18.7447,64.5355,46.2281,4.6298
+"Treasury, recalibrated to the same vols",0.0861,131.2872,FHLB 5 06/29/29,20.5690,21.0606,57.1895,36.6205,4.6214

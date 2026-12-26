@@ -1,8 +1,10 @@
-"""Price a callable bond with the PDE and solve for its OAS."""
+"""Price a callable bond with the PDE; solve for its OAS (PDE) and Z-spread (discounted cash flows)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+import numpy as np
 
 from hwoas.curve.sofr_curve import year
 from hwoas.numerics.roots import brent
@@ -64,9 +66,12 @@ def solve_oas(model, bond: CallableBond, clean: float, grid: Grid = Grid()) -> O
     return OASResult(1e4 * s, clean, target, bullet, bullet - target)
 
 
-def solve_z_spread(model, bond: CallableBond, clean: float, grid: Grid = Grid()) -> float:
-    """Z-spread in bp: the constant spread s over the curve at which the bond without the call
-    (cash flows discounted at P(0,t) e^{-s t}) reprices to the market dirty price."""
+def solve_z_spread(model, bond: CallableBond, clean: float) -> float:
+    """Z-spread in bp: the constant spread s (continuous, ACT/365) over the curve at which the cash flows to maturity,
+    discounted at P(0,t) e^{-s t} and carried to settlement by 1 / P(0, t_settle), equal the market dirty price.
+    Uses only the discount curve of `model`."""
+    dates, amounts = bond.cashflows()
+    t = np.array([year(d) for d in dates])
+    pv = amounts * model.P0(t) / float(model.P0(year(SETTLEMENT)))
     target = market_dirty_price(bond, clean)
-    s = brent(lambda s: model_dirty_price(model, bond, s, False, grid) - target, -0.02, 0.05, xtol=XTOL)
-    return 1e4 * s
+    return 1e4 * brent(lambda s: float(pv @ np.exp(-s * t)) - target, -0.02, 0.05, xtol=XTOL)

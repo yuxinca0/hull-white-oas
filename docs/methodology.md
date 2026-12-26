@@ -579,7 +579,7 @@ The first two rows come from `scripts/calibration_alternatives.py` (below), the 
 - **Constant $\sigma$ and one factor**: the errors show a pattern, negative for swaptions 1 to 4 and positive for 5 to 8. Removing it with $\sigma(t)$ lowers the OAS by 0.2 bp, and a second factor by another 0.3 bp (vi). Both were tested on one date and one bond; a longer non-call structure or an MBS may react more.
 - **Terms differ slightly**: the bond pays semiannual 30/360 coupons, the swaptions annual ACT/360; the swaptions expire on the call date, not on the notice date.
 - **Bilinear interpolation** is used in practice (Närhi, 2026, p. 55; Pietersz and Pelsser, 2005, p. 11) but is not in the numerical analysis notes, which cover one dimension only. The flat vol for tenors below 1Y is an assumption.
-- **Timing.** The VCUB, curve and bond prices may be from different times on 11/23. Bloomberg's OAS1 page, stamped 3 PM, shows 120.7 for 1Y×2Y against 120.35 on VCUB.
+- **Timing.** The curve quotes are later than 15:00 on 11/23, while the bond prices appear to be from 16:00 (Part III, "OAS definition, benchmark and spread decomposition", vii). VCUB carries no time; Bloomberg's OAS1 page, stamped 3 PM, shows 120.7 for 1Y×2Y against 120.35 on VCUB.
 
 #### viii. Testing
 
@@ -832,6 +832,121 @@ Results (BVAL mid, $a$ = 0.0854, $\sigma$ = 131.46 bp):
 | Every other call rule gives a higher OAS; probability 100% gives the optimal rule | Holds; $10^{-8}$ bp | `test_optimal_rule_gives_the_lowest_oas` |
 | Forward-starting swaption vol: spot-start case vs Jamshidian; 7-day lag vs `scipy.integrate.quad` | To $10^{-5}$; $2 \times 10^{-6}$ relative | `test_forward_start_vol_reduces_to_the_spot_start_formula`, `test_forward_start_vol_matches_scipy_quad` |
 
+### OAS definition, benchmark and spread decomposition
+
+#### i. Purpose
+
+State exactly what the OAS of 22.67 bp means: which rate the spread is added to, how it is compounded, what it is measured against, how it splits the Z-spread, and how far the number can be trusted.
+
+#### ii. Overview
+
+The OAS is the constant $s$ added to the SOFR short rate on every path that makes the model price equal the market dirty price. The Z-spread is the same spread for the cash flows to maturity, with no call and no volatility. Their difference is the option cost. `scripts/oas_checks.py` tests the choices behind these numbers on all four FHLB bonds.
+
+#### iii. Data
+
+- Prices, bond terms, SOFR curve and swaption volatilities as in Parts I to III.
+- Treasury par yields of 11/23/2026 (`data/raw/treasury`), for the Treasury benchmark only.
+- S490 rates on Bloomberg's OAS1 page, stamped "11/23 3PM" (`data/raw/bloomberg/oas1_s490_3pm_2026-11-23.csv`, two decimals), for the timing check only.
+
+#### iv. Specification
+
+$$
+\begin{aligned}
+P_{\text{mkt}} &= \frac{1}{P(0,t_{\text{settle}})}\; \min_{\tau}\; \mathbb{E}^{Q}\Big[\sum_i CF_i(\tau)\, e^{-\int_0^{t_i} (r_u + s)\,du}\Big] && \text{OAS } s \\
+P_{\text{mkt}} &= \frac{1}{P(0,t_{\text{settle}})}\; \sum_i CF_i\, P(0,t_i)\, e^{-z\,t_i} && \text{Z-spread } z \\
+\text{option cost} &= z - s
+\end{aligned}
+$$
+
+- $\tau$ is the issuer's call rule, decided on the notice dates; $CF_i(\tau)$ are the cash flows it leaves.
+- $s$ and $z$ are continuously compounded, ACT/365, and run from the trade date.
+- $s$ enters both sides of the call comparison (see "Call decision and notice period").
+- `solve_oas`: PDE and Brent. `solve_z_spread`: discounted cash flows and Brent, with no model.
+- Semiannual equivalent, with $z_T$ the continuous zero rate at maturity: $2\,(e^{(z_T+s)/2} - e^{z_T/2})$.
+
+Results (bp, BVAL mid; `results/oas_definition.csv`):
+
+| | 5 09/28/29 | 4½ 08/27/29 | 5.22 08/29/29 | 5 06/29/29 |
+|---|---|---|---|---|
+| OAS, continuous (used) | 22.67 | 37.10 | 27.44 | 29.51 |
+| OAS, semiannual | 23.19 | 37.98 | 28.08 | 30.20 |
+| Z-spread, continuous | 69.27 | 63.73 | 79.78 | 71.07 |
+| Z-spread, semiannual | 70.96 | 65.28 | 81.75 | 72.81 |
+| Option cost | 46.60 | 26.63 | 52.34 | 41.56 |
+| Option value (per 100) | 1.255 | 0.690 | 1.373 | 1.026 |
+
+#### v. Rationale
+
+- **Spread on the short rate.** Boyarchenko, Fuster and Lucca (2015, p. 6, eq. 2.1) define the OAS as the constant spread to baseline rates that equates model and market prices, added to each period's short rate. Babbel and Zenios (1992, p. 65) use the same equation.
+- **Option cost = Z-spread − OAS.** The same paper (2015, p. 6, footnote 9) calls the difference between the zero-volatility spread and the OAS a measure of the value of the embedded option. It ties to the option value: the average price sensitivity to the spread, 0.0269 per 100 per bp, times 46.60 bp is 1.255, equal to the option value (all four bonds agree to $10^{-3}$).
+- **Continuous compounding.** It is the natural unit when the spread is added to a short rate. QuantLib solves in the same unit and converts afterwards, at the zero rate of the maturity (`callablebond.cpp`, `continuousToConv`); the semiannual row uses that conversion.
+- **Spread inside the call comparison.** QuantLib does the same: the spread is set on the short-rate tree, so the value compared with the call price already contains it, and the adjustment of the call price for a nearby coupon date uses a discount factor that includes the spread (`treecallablebondengine.cpp`, `discretizedcallablefixedratebond.cpp`). No paper that argues for this choice was found. Leaving the spread out raises the OAS by 0.90 bp (`results/call_behaviour.csv`, swap rule at 0 bp).
+- **SOFR as the benchmark.** The volatilities come from SOFR swaptions and the hedges are swaps. Boyarchenko, Fuster and Lucca (2018, p. 13) measure OAS against swaps rather than Treasuries for the same two reasons.
+- **Z-spread without the model.** It depends only on the curve and the cash flows. The PDE gives the same number to $2 \times 10^{-5}$ bp in 3.2 seconds instead of 0.001; it is kept as a test.
+
+#### vi. Alternatives
+
+**Treasury benchmark** (`results/oas_benchmark.csv`). Bloomberg's fixed income indices measure OAS against the Treasury curve (index methodology, p. 55), and BVAL prices callable agencies with an OAS model based on the issuer's bullet curve (BVAL methodology, Section 3.2), so an OAS from either is not comparable with this one. There are no Treasury option volatilities in the project, so two cases are shown.
+
+| OAS (bp) | 5 09/28/29 | 4½ 08/27/29 | 5.22 08/29/29 | 5 06/29/29 |
+|---|---|---|---|---|
+| SOFR (used) | 22.67 | 37.10 | 27.44 | 29.51 |
+| Treasury, $a$ and $\sigma$ unchanged | 12.33 | 25.35 | 18.19 | 20.46 |
+| Treasury, recalibrated to the same normal vols | 12.45 | 25.45 | 18.31 | 20.57 |
+
+The level falls by about 10 bp because Treasury zero rates near 2.85 years are 16 bp above SOFR; the order of the four bonds is unchanged.
+
+| Alternative | Status |
+|---|---|
+| Spread accrues from the settlement date | Not used: OAS +0.04 bp, Z-spread +0.07 bp |
+| Semiannual quotation | Reported above, not used in calculations |
+| Multiplicative spread on the short rate | Not used. Babbel and Zenios (1992, p. 68) propose it because a constant spread distorts a lognormal model; Hull-White rates are normal, and a constant only shifts them |
+
+#### vii. Assumptions and Limitations
+
+**The inputs are not from one moment.** This is the largest known problem with the inputs.
+
+- *Bond.* The HP page is headed "At 16:00, Source BVAL", and the prices in that header are those of its latest row, 11/25. The 11/23 row is therefore read as a 16:00 price; that is an inference. BVAL has 15:00 and 16:00 snapshots in New York (BVAL methodology, p. 3), and Bloomberg's indices generally price U.S. bonds at 16:00 (index methodology, p. 53).
+- *Curve.* The ICVS quotes carry no time. The same curve on OAS1, stamped 3PM, is 0 to 1 bp lower up to 6M, 2.4 bp at 1Y, 3.2 to 3.8 bp from 2Y to 10Y and 0.8 bp at 30Y (`results/curve_timing.csv`). A gap that changes this much with tenor is not a quoting convention.
+- *Independent evidence.* SR3 settlements, taken in the minute before 15:00, imply a 1Y rate of 4.527%, against 4.53% on OAS1. The HP bids imply 4.552%, against 4.554% on ICVS. The curve used here is therefore later than 15:00. How much later is not known.
+- *Effect* (`results/oas_timing.csv`). On the 3PM curve the OAS is 25.72 bp, 3.05 bp higher; halfway between the two curves it is 24.19 bp. The four bonds move together (+3.0 to +3.3 bp) and keep their order. The production curve is not changed, because a 16:00 curve is not available.
+
+**How far to trust 22.67 bp** (`results/oas_uncertainty.csv`). The sources are not independent random errors, so they are not added in quadrature. They are reported in three classes.
+
+| Class | Source | Change in OAS (bp) | Gap to the second-lowest bond (bp) |
+|---|---|---|---|
+| — | Production | — | 4.8 |
+| Market price | All bonds at the bid / at the ask | +6.4 / −6.5 | 3.5 / 6.1 |
+| | SRCH mid for this bond | +1.5 | 3.3 |
+| Model choice | $a$ = 0.03 / 0.10 | +0.8 / −0.2 | 4.9 / 4.7 |
+| | $\sigma$ −/+ calibration RMSE | +0.5 / −0.5 | 4.8 / 4.8 |
+| | $\sigma(t)$ / two factors (this bond only) | −0.2 / −0.4 | — |
+| Assumption with a direction | 3PM curve | +3.1 | 4.7 |
+| | Skew of −1.6 / +8.1 bp at 50 bp out of the money | +0.8 / −4.0 | 5.1 / 3.0 |
+| | 3PM curve and skew of +8.1 bp together | −1.0 | 2.9 |
+| | Cancellable-swap rule or refinancing cost | 0.0 to +1.0 | 4.5 to 5.2 |
+| | Half of the optimal calls missed | +8.5 | 6.4 |
+
+- **The level is not accurate to 1 bp.** The bid–ask range alone is 16 to 29 bp.
+- **The order is more robust than the level.** The deep-dive bond has the lowest OAS in every row. Only one combination of sources was tested, and the bid–ask ranges of the bonds overlap.
+- **Evidence against relying on the order.** Babbel and Zenios (1992, pp. 66–67) show the ranking of GNMA securities changing with the prepayment model and the volatility assumption. They add (p. 69) that a ranking within one model is more reliable than the numbers themselves.
+- The skew sizes come from other dates (Part II vii). Spreading them over the bonds in proportion to moneyness (50, −2, 72 and 50 bp) is this project's assumption.
+- The Treasury par yields may also be from a different time than the bond prices.
+
+**No external OAS yet.** The comparison with Bloomberg waits for terminal access. Order of the comparison: (1) price 99.3805, settlement 11/24; (2) S490 with its date and time; (3) model, $a$ and $\sigma$; (4) call schedule and notice; (5) compounding. One item is changed at a time, the Z-spread first because it does not depend on volatility.
+
+#### viii. Testing
+
+| Test | Result | Test name |
+|---|---|---|
+| Z-spread vs `scipy.optimize.brentq`, four bonds | To $10^{-7}$ bp | `test_z_spread_matches_scipy_brentq` |
+| PDE without the call at the Z-spread = market dirty price | To $10^{-6}$ per 100 | `test_z_spread_matches_the_pde_without_the_call` |
+| Semiannual and continuous spreads discount alike at maturity | $10^{-13}$ relative | `test_semiannual_spread_discounts_like_the_continuous_spread` |
+| Treasury curve reprices the par yields | To $10^{-12}$ | `test_treasury_curve_reprices_the_par_yields` |
+| 3PM curve reprices the OAS1 quotes from 6M to 5Y | To $10^{-10}$ | `test_three_pm_curve_reprices_the_oas1_quotes` |
+| 1Y rate implied by SR3 settlements vs OAS1; by SR3 bids vs ICVS | 0.30 and 0.14 bp; tolerance 0.5 | `test_futures_place_oas1_at_3pm_and_icvs_later` |
+| Stored results: production values, option value = option cost × sensitivity, lowest bond in every case | Holds | `test_stored_oas_checks` |
+
 ### OAS root finding
 
 #### i. Purpose
@@ -854,9 +969,18 @@ The market dirty price is BVAL mid 99.3805 plus accrued interest, 100.1583 per 1
 
 #### v. Rationale
 
-- **Not in the lecture notes.** The numerical analysis notes do not cover root finding (1-0903 and 2-0910 cover random number generation and simulation). The FixedIncome notes state the OAS equation but do not name a method.
+- **Not in the lecture notes.** None of the 12 numerical analysis lectures covers root finding. The FixedIncome notes do not define the OAS; they mention only the Z-spread, as a spread over the Treasury curve (5.2).
 - **Industry standard.** QuantLib's `CallableBond::OAS` uses its `Brent` solver; SciPy's documentation describes `brentq` as generally the best of its scalar root finders.
-- **Guaranteed convergence.** The bracket always holds a sign change, so the method cannot diverge; $P(s)$ is monotone and continuous in $s$, so the root in the bracket is unique.
+- **Guaranteed convergence.** The bracket always holds a sign change, so the method cannot diverge.
+- **The root exists and is unique.** (This project's own argument.) Fix a call rule $\tau$. The value $V_\tau(s)$ is the expectation of positive cash flows, each multiplied by $e^{-s t}$ with $t > 0$, so it is continuous and strictly decreasing in $s$. The issuer takes the smallest value, $V(s) = \min_\tau V_\tau(s)$. For $s_1 < s_2$ let $\tau_1$ be optimal at $s_1$; then
+
+$$
+\begin{aligned}
+V(s_2) &\le V_{\tau_1}(s_2) < V_{\tau_1}(s_1) = V(s_1)
+\end{aligned}
+$$
+
+  $V(s) \to \infty$ as $s \to -\infty$ and $V(s) \to 0$ as $s \to \infty$, so every positive price has exactly one OAS. The argument needs the spread on both sides of the call comparison, including the notice period, which is how the model is built. It does not cover `call_threshold` > 0, where the rule is not optimal, and it is about the model, not the discretized scheme. For the scheme, the price falls at every step from 102.84 at −200 bp to 89.30 at 500 bp (`results/oas_monotonicity.csv`).
 - **No derivative.** $\partial P/\partial s$ would cost an extra PDE solve per step (or a finite difference with its own error). Brent needs only $g$.
 - **Fast.** Superlinear near the root: 9 PDE solves from the $[-200, 500]$ bp bracket to $10^{-8}$ bp.
 
@@ -885,6 +1009,7 @@ The market dirty price is BVAL mid 99.3805 plus accrued interest, 100.1583 per 1
 | Error within $x_{tol}$ for $x_{tol} = 10^{-4}, 10^{-8}, 10^{-12}$ | Holds | `test_brent_xtol_is_respected` |
 | OAS by Brent vs `scipy.optimize.brentq` (coarse grid) | Agree to $10^{-6}$ bp | `test_oas_brent_agrees_with_brentq` |
 | Model price at the OAS = market price | To $10^{-6}$ | `test_oas_reprices_market_price` |
+| Price falls strictly in the spread, −200 to 500 bp, four bonds (coarse grid) | Holds | `test_price_falls_strictly_with_the_spread` |
 
 ### Duration: street convention vs model
 
@@ -954,7 +1079,7 @@ Put the deep-dive bond's OAS in context: compare it with FHLB callables of nearl
 
 #### ii. Overview
 
-For each bond, solve the OAS (callable PDE + Brent) and the Z-spread (same PDE with the call removed + Brent) at the BVAL bid, mid and ask prices; the option cost is Z-spread − OAS. The deep-dive bond's rows are read from `results/oas_deep_dive.csv`; the three peers are computed by `scripts/peer_oas.py`.
+For each bond, solve the OAS (callable PDE + Brent) and the Z-spread (discounted cash flows + Brent) at the BVAL bid, mid and ask prices; the option cost is Z-spread − OAS. The deep-dive bond's rows are read from `results/oas_deep_dive.csv`; the three peers are computed by `scripts/peer_oas.py`.
 
 #### iii. Data
 
@@ -1097,7 +1222,7 @@ Hedge of USD 10 million face: DV01 USD 1,667 per bp; key-rate durations 0.50 / 0
 #### vii. Assumptions and Limitations
 
 - The 0.25 and 0.5 thresholds are scenarios, not estimates of how FHLB behaves.
-- The per-swaption range covers at-the-money quotes only. Skew is not tested and could change the ranking.
+- The per-swaption range covers at-the-money quotes only. There is no skew data for this date; with skew sizes from other dates the first bond keeps the lowest OAS, by 3.0 bp or more (`results/oas_uncertainty.csv`).
 - Callable bonds have their own Bermudan volatility. A U.S. Treasury TBAC example (April 2024, 5-year non-call 1-year) shows it 4 bp below the European market; the same gap here would raise the OAS by about 2 bp.
 - BVAL bid and ask are evaluated prices, so real switching costs may be larger.
 - Four bonds on one date do not support statistical inference.
@@ -1247,6 +1372,7 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-26 | III OAS (new section, root finding, Z-spread); II vii | New section "OAS definition, benchmark and spread decomposition". `solve_z_spread` discounts the cash flows directly instead of solving the PDE without the call; the PDE route is now a test. New `scripts/oas_checks.py`, `tests/test_oas_checks.py`, data `oas1_s490_3pm_2026-11-23.csv` and results `oas_definition.csv`, `oas_monotonicity.csv`, `oas_benchmark.csv`, `curve_timing.csv`, `oas_timing.csv`, `oas_uncertainty.csv`. Root finding gains a proof that the OAS is unique. No production number changes | The definition, compounding and benchmark were not documented, and the Z-spread does not need a model. The gap between OAS1 and ICVS rates is now traced to the time of the quotes, not to a convention: on the 3PM curve the OAS is 3.1 bp higher. Correction: the FixedIncome notes do not state the OAS equation, as this document said before |
 | 2026-12-26 | III PDE, call decision; II (one row, one source) | New sections "Crank-Nicolson PDE solver" and "Other call rules". New `scripts/pde_checks.py`, `tests/test_pde_checks.py` and results `pde_boundary.csv`, `pde_jump_nodes.csv`, `pde_kink_repairs.csv`, `pde_method_comparison.csv`, `notice_calibration.csv`, `call_behaviour.csv`. `pde.solve` gains the optional argument `edges`, used by checks only. No production number changes | The PDE section was missing. The reason for using a PDE is corrected: quadrature is faster and more accurate for this bond. Cell averaging and the Rannacher steps are now tested separately: averaging alone is enough on this bond. The notice-date effect was a one-off calculation at $a$ = 0.03 and is now reproducible. The assumption of optimal calls now has sources and a range: +0.0 to +1.0 bp for a swap-driven rule or refinancing costs, +8.5 bp if half of the optimal calls are missed |
 | 2026-12-25 | II Calibration (alternatives) | New `model/gaussian.py`, `pricing/quadrature.py`, `scripts/calibration_alternatives.py`, `tests/test_gaussian.py`; results `calibration_alternatives.csv`, `sigma_t.csv`, `quadrature_check.csv`. Existing code and results unchanged | The $\sigma(t)$ and two-factor checks were one-off calculations and could not be reproduced from the repository. Redone at $a$ = 0.0854: −0.18 and −0.43 bp on the OAS. The new pricer also confirms the PDE to 0.001 bp |
 | 2026-12-25 | II Calibration ($a$) | $a$ is estimated from 12 VCUB swaptions (9M–3Y × 1Y–3Y, one $\sigma$ per expiry) instead of fixed at 0.03: new `calibrate_mean_reversion`, `vcub_swaptions` and `calibrate` in `model/calibration.py`; all scripts take $a$ and $\sigma$ from `calibrate`. New `scripts/mean_reversion.py` and results `mean_reversion.csv`, `mean_reversion_fit.csv`, `vol_level.csv`. The $a$ range in the error budget is now 0.03 to 0.10 (was 0.01 to 0.05). Part II written. All Part III results and figures recomputed | $a$ = 0.03 did not fit the swaptions that surround this bond (RMSE 2.48 bp against 0.43). $a$ 0.03 → 0.0854, $\sigma$ 121.76 → 131.46 bp. At mid: OAS 23.44 → 22.67 bp, option cost 45.82 → 46.60, effective duration 1.667 → 1.662. Price from comparables 99.253 → 99.256; the deep-dive bond keeps the lowest OAS in every case |
@@ -1273,8 +1399,10 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds
 
 ## References
 
-- Brent, R. (1973). *Algorithms for Minimization without Derivatives*. Prentice-Hall, Ch. 4. (Brent's root-finding method.)
-- QuantLib, `ql/experimental/callablebonds/callablebond.cpp` (`CallableBond::OAS` uses the `Brent` solver). https://github.com/lballabio/QuantLib
+- Brent, R. (1973). *Algorithms for Minimization without Derivatives*. Prentice-Hall, Ch. 4. (Brent's root-finding method. Cited as the origin; the chapter itself was not available to read.)
+- Boyarchenko, N., Fuster, A. and Lucca, D. (2015, 2018). Understanding Mortgage Spreads. Federal Reserve Bank of New York Staff Report 674; published in 2019. Revision of April 2015, p. 6 (OAS equation, option cost): https://www.frbsf.org/wp-content/uploads/S03_P2_AndreasFuster.pdf. Revision of June 2018, p. 13 (swap benchmark): https://www.newyorkfed.org/medialibrary/media/research/staff_reports/sr674.pdf. (Only these pages were read.)
+- Babbel, D. and Zenios, S. (1992). Pitfalls in the Analysis of Option-Adjusted Spreads. *Financial Analysts Journal*, 48(4), 65–69. https://www.jstor.org/stable/4479562
+- QuantLib, `ql/experimental/callablebonds/`: `callablebond.cpp` (`CallableBond::OAS` uses the `Brent` solver; conversion of a continuous spread), `treecallablebondengine.cpp` and `discretizedcallablefixedratebond.cpp` (spread on the tree and in the call comparison). Read on 2026-12-26. https://github.com/lballabio/QuantLib
 - Rannacher, R. (1984). Finite element solution of diffusion problems with irregular data. *Numerische Mathematik*, 43, 309–327. https://eudml.org/doc/132904 (Damping steps after a non-smooth payoff; pp. 309–313 read, the proofs were not.)
 - Pooley, D., Vetzal, K. and Forsyth, P. (2003). Convergence remedies for non-smooth payoffs in option pricing. *Journal of Computational Finance*, 6(4), 25–40. Page numbers are those of the author's version of June 2002, https://cs.uwaterloo.ca/~paforsyt/report.pdf (Cell averaging and Rannacher steps; delta and gamma oscillations.)
 - Windcliff, H., Forsyth, P. and Vetzal, K. (2004). Analysis of the stability of the linear boundary condition for the Black-Scholes equation. *Journal of Computational Finance*, 8(1). Page numbers are those of the author's version of October 2003, https://cs.uwaterloo.ca/~paforsyt/bc.pdf

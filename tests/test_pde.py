@@ -183,3 +183,10 @@ def test_z_spread_matches_discounted_cash_flows(hw, bond):
     closed /= float(hw.P0(year(SETTLEMENT)))
     assert closed == pytest.approx(market_dirty_price(b, p["hp_mid"]), abs=1e-6)
     assert 1e4 * z > solve_oas(hw, b, p["hp_mid"]).oas_bp       # option cost > 0
+
+
+def test_z_spread_matches_the_pde_without_the_call(hw, bond):
+    """Second method: the PDE with the call removed, at the Z-spread from discounted cash flows."""
+    b, p = bond
+    z = solve_z_spread(hw, b, p["hp_mid"]) / 1e4
+    assert model_dirty_price(hw, b, z, False) == pytest.approx(market_dirty_price(b, p["hp_mid"]), abs=1e-6)

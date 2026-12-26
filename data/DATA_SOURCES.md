@@ -84,11 +84,12 @@ Selected securities are fixed before any OAS is computed. File names and field l
 | Cross-section | FHLB 5 06/29/29 | 3130BCBW2 |
 | Cross-section | FHLB 5.25 10/15/29 | 3130BCHR7 |
 
-Files typed in from `data/raw/bloomberg/bloomberg_mbs_fhlb_vcub_screenshots_2026-11-23.docx` for the pricing section (each row names its screenshot):
+Files typed in from `data/raw/bloomberg/bloomberg_mbs_fhlb_vcub_screenshots_2026-11-23.docx` for the pricing section and the OAS checks:
 
 | File | Contents |
 |---|---|
 | `fhlb_peers_extended_2026-11-23.csv` | Terms and 11/23 BVAL bid/ask of FHLB 4 03/23/29 and FHLB 4.223 05/07/29 |
+| `oas1_s490_3pm_2026-11-23.csv` | S490 rates on the OAS1 page, "Time Stamp 11/23 3PM", two decimals, in percent (images 5 and 12 of the `.docx`). Used only by `scripts/oas_checks.py`, to test the time of the curve quotes |
 | `fhlb_bval_history_2026-10-30_2026-11-23.csv` | Daily BVAL bid/ask of the deep-dive bond and five of the bonds above, 16 trading days. 11/24 and 11/25 are on the screenshots but are after the trade date, so they are left out |
 
 FHLB 5.25 10/15/29 has no screenshot and is not used.

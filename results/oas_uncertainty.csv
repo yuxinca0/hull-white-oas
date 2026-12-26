@@ -1,0 +1,25 @@
+class,case,FHLB 5 09/28/29,FHLB 4.5 08/27/29,FHLB 5.22 08/29/29,FHLB 5 06/29/29,lowest,gap_to_second_bp,change_first_bond_bp
+base,production,22.6672,37.1040,27.4384,29.5131,FHLB 5 09/28/29,4.7712,0.0000
+market,all bonds at the bid,29.0508,42.7374,32.5615,35.0068,FHLB 5 09/28/29,3.5107,6.3836
+market,all bonds at the ask,16.1556,31.3948,22.2307,23.9319,FHLB 5 09/28/29,6.0751,-6.5116
+market,SRCH mid for FHLB 5 09/28/29,24.1330,37.1040,27.4384,29.5131,FHLB 5 09/28/29,3.3054,1.4658
+model,"a = 0.03, sigma recalibrated",23.4445,37.7574,28.3338,30.4651,FHLB 5 09/28/29,4.8894,0.7773
+model,"a = 0.10, sigma recalibrated",22.4649,36.9339,27.2055,29.2659,FHLB 5 09/28/29,4.7406,-0.2023
+model,sigma - calibration RMSE,23.2063,37.5431,27.9758,30.0019,FHLB 5 09/28/29,4.7695,0.5391
+model,sigma + calibration RMSE,22.1277,36.6633,26.9008,29.0240,FHLB 5 09/28/29,4.7731,-0.5395
+directional,skew -1.6 bp,23.4648,37.0824,28.5874,30.2356,FHLB 5 09/28/29,5.1225,0.7976
+directional,skew +1.9 bp,21.7189,37.1297,26.0731,28.6540,FHLB 5 09/28/29,4.3542,-0.9483
+directional,skew +3.2 bp,21.0694,37.1472,25.1385,28.0656,FHLB 5 09/28/29,4.0691,-1.5978
+directional,skew +8.1 bp,18.6167,37.2134,21.6123,25.8429,FHLB 5 09/28/29,2.9956,-4.0505
+directional,3PM curve and skew -1.6 bp,26.5337,40.3588,31.5664,33.3077,FHLB 5 09/28/29,5.0327,3.8666
+directional,3PM curve and skew +8.1 bp,21.6729,40.4905,24.5802,28.9015,FHLB 5 09/28/29,2.9073,-0.9943
+directional,3PM curve,25.7158,40.3657,30.3974,32.5664,FHLB 5 09/28/29,4.6816,3.0486
+directional,call rule: cost 0.1,22.7475,37.1914,27.5327,29.6112,FHLB 5 09/28/29,4.7852,0.0803
+directional,call rule: cost 0.25,23.1076,37.5754,27.9228,30.0573,FHLB 5 09/28/29,4.8152,0.4404
+directional,call rule: cost 0.375,23.5951,38.0660,28.4233,30.6433,FHLB 5 09/28/29,4.8282,0.9279
+directional,call rule: probability 0.5,31.2093,41.6573,37.6364,37.8210,FHLB 5 09/28/29,6.4271,8.5421
+directional,call rule: probability 0.75,25.6303,38.6653,31.0116,32.4173,FHLB 5 09/28/29,5.3813,2.9631
+directional,call rule: probability 0.9,23.6633,37.6249,28.6444,30.4905,FHLB 5 09/28/29,4.9811,0.9961
+directional,call rule: swap 0,23.5638,39.2348,28.7891,30.9571,FHLB 5 09/28/29,5.2253,0.8966
+directional,call rule: swap 20,22.6839,37.5376,27.5471,29.6650,FHLB 5 09/28/29,4.8632,0.0167
+directional,call rule: swap 50,23.6949,37.2759,28.1704,30.0538,FHLB 5 09/28/29,4.4755,1.0277
