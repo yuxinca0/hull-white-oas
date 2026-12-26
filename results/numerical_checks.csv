@@ -1,9 +1,9 @@
 check,k,value,unit,ratio
-domain truncation,3,23.4443457266388,OAS bp (n_sd = k),
-domain truncation,4.5,23.4444603349909,OAS bp (n_sd = k),
-domain truncation,6,23.4444603956053,OAS bp (n_sd = k),
-domain truncation,7.5,23.4444603956108,OAS bp (n_sd = k),
-domain truncation,9,23.4444603956083,OAS bp (n_sd = k),
+domain truncation,3,22.6670293644706,OAS bp (n_sd = k),
+domain truncation,4.5,22.6671858215695,OAS bp (n_sd = k),
+domain truncation,6,22.6671859093143,OAS bp (n_sd = k),
+domain truncation,7.5,22.6671859093224,OAS bp (n_sd = k),
+domain truncation,9,22.6671859093211,OAS bp (n_sd = k),
 Newton bootstrap,0,0.00522869521277593,max|F|,
 Newton bootstrap,1,0.000331966711573602,max|F|,12.1424935767934
 Newton bootstrap,2,4.82281290557773e-06,max|F|,43.7634288602711

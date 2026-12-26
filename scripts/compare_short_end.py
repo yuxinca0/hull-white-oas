@@ -1,8 +1,8 @@
 """Compare ways to build the short end of the SOFR curve (data of 2026-11-23).
 
 Outputs (results/):
-  short_end_comparison.csv   forward rate on each FOMC segment, sigma, Z-spread and OAS of FHLB 5 09/28/29
-                             (BVAL mid, a = 0.03, sigma recalibrated) for each curve
+  short_end_comparison.csv   forward rate on each FOMC segment, a, sigma, Z-spread and OAS of FHLB 5 09/28/29
+                             (BVAL mid, a and sigma recalibrated) for each curve
   short_end_held_out.csv     every OIS quote up to 1Y: used or held out, and its repricing error on the formal
                              curve and on the futures curve
   short_end_futures.csv      SR3 rates at the settlement and bid prices against the formal curve
@@ -31,13 +31,13 @@ from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import (FOMC_UNTIL, SHORT_OIS, formal_inputs, futures, futures_inputs,
                                     replication_inputs, swaps, year)
 from hwoas.marketdata import sofr as md
-from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
+from hwoas.model.calibration import calibrate
 from hwoas.model.hull_white import HullWhite
 from hwoas.pricing.bonds import load_deep_dive
 from hwoas.pricing.callable_bond import solve_oas, solve_z_spread
 
 RES = Path(__file__).resolve().parents[1] / "results"
-A, END = 0.03, date(2029, 9, 28)
+END = date(2029, 9, 28)
 LAST_IN_SEGMENT = ("2W", "2M", "3M", "5M", "6M", "8M", "9M", "1Y")
 NEAREST_FOMC = ("2W", "2M", "4M", "5M", "7M", "8M", "10M", "1Y")
 
@@ -48,9 +48,9 @@ def build(ci, cutoff_label=None):
 
 
 def value(curve, bond, clean):
-    sigma = calibrate_sigma(curve, A, coterminal_swaptions(bond.call_dates, END)).sigma
-    hw = HullWhite(curve, A, sigma)
-    return {"sigma_bp": 1e4 * sigma, "z_spread_bp": solve_z_spread(hw, bond, clean),
+    cal = calibrate(curve, bond.call_dates, END)
+    hw = HullWhite(curve, cal.a, cal.sigma)
+    return {"a": cal.a, "sigma_bp": 1e4 * cal.sigma, "z_spread_bp": solve_z_spread(hw, bond, clean),
             "oas_bp": solve_oas(hw, bond, clean).oas_bp}
 
 

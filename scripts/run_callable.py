@@ -15,7 +15,7 @@ import pandas as pd
 
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs, year
-from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
+from hwoas.model.calibration import calibrate, calibrate_sigma
 from hwoas.model.hull_white import HullWhite
 from hwoas.plotting import BENCHMARK, COLORS, KNOT, MODEL, figure, save
 from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive
@@ -24,7 +24,6 @@ from hwoas.pricing.pde import Event, Grid, cashflow, solve
 
 ROOT = Path(__file__).resolve().parents[1]
 RES, FIG = ROOT / "results", ROOT / "figures"
-A = 0.03
 END = date(2029, 9, 28)
 
 
@@ -47,15 +46,15 @@ def main():
     ci = formal_inputs()
     curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
     bond, px = load_deep_dive()
-    sws = coterminal_swaptions(bond.call_dates, END)
 
     # ---- Part II: calibration
-    cal = calibrate_sigma(curve, A, sws)
-    hw = HullWhite(curve, A, cal.sigma)
+    cal = calibrate(curve, bond.call_dates, END)
+    a_hat, sws = cal.a, cal.swaptions
+    hw = HullWhite(curve, a_hat, cal.sigma)
     pd.DataFrame({"swaption": [s.label for s in sws], "expiry_years": [s.expiry for s in sws],
                   "market_normal_vol_bp": 1e4 * cal.market_vols, "model_normal_vol_bp": 1e4 * cal.model_vols,
                   "error_bp": 1e4 * (cal.model_vols - cal.market_vols)}).to_csv(RES / "hw_calibration.csv", index=False, float_format="%.3f")
-    print(f"a = {A}, sigma = {cal.sigma:.6f} ({1e4 * cal.sigma:.1f} bp), RMSE {cal.rmse_bp:.2f} bp, {cal.iterations} Gauss-Newton iterations")
+    print(f"a = {a_hat:.4f} (RMSE {cal.a_fit.rmse_bp:.2f} bp on {len(cal.a_fit.swaptions)} swaptions), sigma = {cal.sigma:.6f} ({1e4 * cal.sigma:.1f} bp), RMSE {cal.rmse_bp:.2f} bp, {cal.iterations} Gauss-Newton iterations")
 
     # ---- Part III: OAS at each price
     rows = []
@@ -72,7 +71,7 @@ def main():
     s = base.oas_bp / 1e4
 
     # ---- effective duration and convexity at fixed OAS (+-25 bp parallel zero-rate shift)
-    def price(bp, callable_=True, sigma=cal.sigma, a=A):
+    def price(bp, callable_=True, sigma=cal.sigma, a=a_hat):
         return model_dirty_price(HullWhite(ShiftedCurve(curve, bp), a, sigma), bond, s, callable_)
 
     h = 25.0
@@ -93,14 +92,14 @@ def main():
 
     # ---- sensitivity of the OAS to a (sigma re-calibrated) and to sigma (a fixed)
     sens = []
-    for a in (0.01, 0.03, 0.05):
+    for a in (a_hat, 0.01, 0.03, 0.05, 0.10):
         c2 = calibrate_sigma(curve, a, sws)
         r = solve_oas(HullWhite(curve, a, c2.sigma), bond, px["hp_mid"])
-        sens.append({"case": f"a = {a}", "a": a, "sigma_bp": 1e4 * c2.sigma, "calib_rmse_bp": c2.rmse_bp,
+        sens.append({"case": "a estimated" if a == a_hat else f"a = {a}", "a": a, "sigma_bp": 1e4 * c2.sigma, "calib_rmse_bp": c2.rmse_bp,
                      "oas_bp": r.oas_bp, "option_value": r.option_value})
     for k in (0.8, 1.2):
-        r = solve_oas(HullWhite(curve, A, k * cal.sigma), bond, px["hp_mid"])
-        sens.append({"case": f"sigma x {k}", "a": A, "sigma_bp": 1e4 * k * cal.sigma, "calib_rmse_bp": np.nan,
+        r = solve_oas(HullWhite(curve, a_hat, k * cal.sigma), bond, px["hp_mid"])
+        sens.append({"case": f"sigma x {k}", "a": a_hat, "sigma_bp": 1e4 * k * cal.sigma, "calib_rmse_bp": np.nan,
                      "oas_bp": r.oas_bp, "option_value": r.option_value})
     sens = pd.DataFrame(sens)
     sens.to_csv(RES / "oas_sensitivity.csv", index=False, float_format="%.3f")
@@ -131,9 +130,9 @@ def main():
         ax = fig.add_subplot(111)
         x = [s_.expiry for s_ in sws]
         ax.plot(x, 1e4 * cal.market_vols, "o", color=COLORS["red"], label="Market (VCUB, interpolated)")
-        ax.plot(x, 1e4 * cal.model_vols, **MODEL, marker="s", ms=4, label=f"Hull-White, a = {A}, σ = {1e4 * cal.sigma:.1f} bp")
+        ax.plot(x, 1e4 * cal.model_vols, **MODEL, marker="s", ms=4, label=f"Hull-White, a = {a_hat:.3f}, σ = {1e4 * cal.sigma:.1f} bp")
         ax.set(xlabel="Swaption expiry = call date (years)", ylabel="ATM normal vol (bp)")
-        ax.legend()
+        ax.legend(loc="lower left")
         save(fig, FIG / "calibration_fit.png")
     with figure(figsize=(6, 4)) as fig:
         ax = fig.add_subplot(111)

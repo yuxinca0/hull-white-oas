@@ -172,15 +172,15 @@ The Jacobian is analytic: $J_{ij} = \sum_k \dfrac{\partial R_i}{\partial P(t_k)}
 
 #### vi. Alternatives
 
-**Short-end constructions.** Every curve below reprices its own inputs exactly. $\sigma$ is recalibrated for each; OAS at the BVAL mid (`results/short_end_comparison.csv`).
+**Short-end constructions.** Every curve below reprices its own inputs exactly. $a$ and $\sigma$ are recalibrated for each; OAS at the BVAL mid (`results/short_end_comparison.csv`).
 
 | Curve | Forward 7/29–9/16/27 | Forward 9/16–11/18/27 | Step on 9/16/27 (bp) | OAS (bp) |
 |---|---|---|---|---|
-| **8 OIS, FOMC knots (used)** | 4.657 | 4.672 | 1.5 | **23.44** |
-| SR3 futures at settlement, FOMC knots (used until 2026-12-25) | 4.631 | 4.764 | 13.3 | 23.70 |
-| SR3 futures at the bid, FOMC knots | 4.671 | 4.673 | 0.2 | 23.45 |
-| Bloomberg S490 default (OIS only) | 4.658 | 4.660 | 0.2 | 23.44 |
-| Bloomberg S490 with futures | 4.622 | 4.753 | 13.1 | 23.65 |
+| **8 OIS, FOMC knots (used)** | 4.657 | 4.672 | 1.5 | **22.67** |
+| SR3 futures at settlement, FOMC knots (used until 2026-12-25) | 4.631 | 4.764 | 13.3 | 22.92 |
+| SR3 futures at the bid, FOMC knots | 4.671 | 4.673 | 0.2 | 22.67 |
+| Bloomberg S490 default (OIS only) | 4.658 | 4.660 | 0.2 | 22.67 |
+| Bloomberg S490 with futures | 4.622 | 4.753 | 13.1 | 22.87 |
 
 For the two Bloomberg curves, whose knots are at instrument maturities, the forwards are averages over the segment.
 
@@ -385,7 +385,7 @@ Both choices are small on the SOFR curve, which has 15 knots beyond 3Y; on the 6
 
 - **Hump in the long-end forward.** The forward curve peaks at 5.02% near 14Y and falls to 2.52% at 50Y, in all four variants. The cause is in the data: swap rates rise to 4.72% at 20Y and then fall to 4.37% at 50Y. A smooth curve through these quotes must have forwards well below the swap rates at the far end; this is the market's long-end shape, not a spline artifact.
 - **Locality.** Splines with clamped or natural ends are not local: bumping one knot moves the curve at distant maturities. Hagan and West (2006, pp. 123, 126) criticize clamped splines for this. The part up to the cutoff is not affected: a 1 bp change in the 5Y, 10Y or 30Y quote leaves the curve up to 3Y, and so the deep-dive bond, unchanged. MBS cash flows beyond 3Y are affected. The B-spline basis functions are local, but the coefficients come from a linear solve that involves every knot, so the interpolant is still global. Key-rate durations (Parts III and IV) may therefore show small sensitivities at unrelated tenors.
-- **Cutoff is a judgment call.** 3 years is not derived from data. The FixedIncome2025 notes (5.3) put it at around 3Y and call it a matter of judgment. Heitfield and Park (2019, pp. 8, 11) set no jumps beyond six months and suggest combining the steps with a parametric curve at longer terms; they do not use a cubic spline and name no cutoff that applies here. Moving the cutoff to 2Y or 5Y changes zero rates by at most 0.48 bp, and only near the cutoff (see vi). Forward rates move by up to 12.3 bp (18M), 6.2 bp (2Y) and 2.8 bp (5Y). The OAS of the deep-dive bond is 23.36 bp with an 18M cutoff, 23.33 with 2Y and unchanged at 23.44 with 5Y, because the bond matures in 2.85 years.
+- **Cutoff is a judgment call.** 3 years is not derived from data. The FixedIncome2025 notes (5.3) put it at around 3Y and call it a matter of judgment. Heitfield and Park (2019, pp. 8, 11) set no jumps beyond six months and suggest combining the steps with a parametric curve at longer terms; they do not use a cubic spline and name no cutoff that applies here. Moving the cutoff to 2Y or 5Y changes zero rates by at most 0.48 bp, and only near the cutoff (see vi). Forward rates move by up to 12.3 bp (18M), 6.2 bp (2Y) and 2.8 bp (5Y). The OAS of the deep-dive bond is 22.58 bp with an 18M cutoff, 22.55 with 2Y and unchanged at 22.67 with 5Y, because the bond matures in 2.85 years.
 - **Rate before the first knot.** Before the first knot (12/10/2026, the day the December FOMC decision takes effect) the forward rate is constant at 3.976% continuous, set by the 2W swap (Section 1.2). This sets the starting short rate of the Hull-White tree and PDE. Neither product has cash flows before 12/10/2026, so the effect on prices is negligible.
 - **No pivoting.** The tridiagonal LU solve does not pivot. On the 3Y–50Y SOFR knots every pivot is at least 0.90 times the largest entry of its row and the system is well conditioned (condition number 46.1), checked by `test_spline_lu_without_pivoting_is_safe_on_sofr_knots`; the same check on the Treasury 3–30Y knots gives 0.81 and 24.0 (`test_lu_without_pivoting_is_safe`). Both checks cover the 3Y cutoff only; a 2Y or 5Y cutoff changes the knot set and needs the same check. The dense LU of the bootstrap (Section 1.2) does pivot.
 - **Possible extension.** A monotone convex interpolation (the Treasury's own method) as a benchmark, to measure how much of the long-end hump comes from the spline.
@@ -435,7 +435,182 @@ The test knots in `tests/test_interpolation.py` use 14 Treasury tenors with simp
 
 ## Part II. Hull-White Model and Calibration
 
-*To be written.*
+Code: `src/hwoas/model/hull_white.py` (closed forms), `src/hwoas/model/calibration.py` (calibration), `src/hwoas/marketdata/vols.py` (VCUB data), `scripts/mean_reversion.py` (stability of $a$ and effect on the OAS). For the alternatives in vi: `src/hwoas/model/gaussian.py` (time-dependent volatility, two factors), `src/hwoas/pricing/quadrature.py` (second pricing method), `scripts/calibration_alternatives.py`.
+
+#### i. Purpose
+
+Turn the SOFR curve and the swaption market into a model of the short rate that can price the issuer's call. Two numbers are needed: the mean reversion $a$ and the volatility $\sigma$.
+
+#### ii. Overview
+
+1. **Model.** One-factor Hull-White with constant $a$ and $\sigma$. It fits the initial curve exactly.
+2. **Step 1, $a$.** Least squares on the 12 VCUB swaptions closest to the bond (expiries 9M, 1Y, 2Y, 3Y; tenors 1Y, 2Y, 3Y), with a separate $\sigma$ for each expiry. Only $a$ is kept.
+3. **Step 2, $\sigma$.** Least squares on the 8 co-terminal swaptions (expiry = call date, swap end = bond maturity), with $a$ fixed.
+
+Result on 2026-11-23: $a$ = 0.0854 and $\sigma$ = 131.46 bp.
+
+#### iii. Data
+
+- Bloomberg VCUB, USD RFR BVOL cube, normal vol, ATM, mid, 11/23/26: `data/raw/bloomberg/vcub_usd_sofr_atm_normal_2026-11-23.csv`, typed in from the VCUB screenshot in `bloomberg_mbs_fhlb_vcub_screenshots_2026-11-23.docx`. The screen shows the date but no time.
+- The 12 swaptions of step 1 are quoted cells, with no interpolation. The 8 of step 2 lie between cells and are interpolated.
+- SOFR curve from Part I; call dates from the bond terms.
+
+#### iv. Specification
+
+**Model** (FixedIncome2025 notes, Ch. 21 and Appendix H). With $x_t = r_t - f(0,t)$ and $x_0 = 0$:
+
+$$
+\begin{aligned}
+dx_t &= (y(t) - a x_t)\,dt + \sigma\,dW_t, & y(t) &= \sigma^2\,\frac{1 - e^{-2at}}{2a} \\
+P(t,T \mid x) &= \frac{P(0,T)}{P(0,t)}\,e^{-G(t,T)\,x - \frac12 G(t,T)^2 y(t)}, & G(t,T) &= \frac{1 - e^{-a(T-t)}}{a}
+\end{aligned}
+$$
+
+**Swaption price.** Jamshidian's decomposition: find $x^*$ at which the coupon bond is worth its strike (Newton), then add up options on zero-coupon bonds. For an ATM swaption with annuity $A$ and expiry $T$, the price is converted to a normal vol:
+
+$$
+\begin{aligned}
+\sigma^{\text{model}} &= \frac{\text{Hull-White price}}{A\sqrt{T/(2\pi)}}
+\end{aligned}
+$$
+
+**Step 1** (`calibrate_mean_reversion`). For expiry $e$ and tenor $n$:
+
+$$
+\begin{aligned}
+(\hat a, \hat\sigma_{9M}, \hat\sigma_{1Y}, \hat\sigma_{2Y}, \hat\sigma_{3Y}) &= \arg\min \sum_{e,n} \left(\sigma^{\text{model}}_{e,n}(a, \sigma_e) - \sigma^{\text{mkt}}_{e,n}\right)^2
+\end{aligned}
+$$
+
+**Step 2** (`calibrate_sigma`). $\hat\sigma = \arg\min_\sigma \sum_{k=1}^{8} \left(\sigma^{\text{model}}_k(\hat a, \sigma) - \sigma^{\text{mkt}}_k\right)^2$.
+
+- Both use Gauss-Newton with central-difference derivatives: $J^\top J\,\Delta p = -J^\top r$, solved by the project LU. Step 1 halves the update while a parameter is not positive or the sum of squares rises. All swaptions have equal weight.
+- `calibrate` runs both steps. Every script takes $a$ and $\sigma$ from it, so no script holds a fixed $a$.
+- Swaption conventions: annual fixed leg, ACT/360, Modified Following. In step 2 the leg is rolled back from 9/28/2029, with a short first period.
+- `atm_normal_vol` interpolates linearly in expiry and in tenor (bilinear) and is flat outside the grid. Tenors below 1Y take the 1Y column; this affects swaptions 6 to 8.
+
+**Result of step 1** (`results/mean_reversion_fit.csv`): RMSE 0.43 bp in 6 iterations, largest error 0.74 bp. With $a$ = 0.03 and the same freedom in $\sigma$ the RMSE is 2.48 bp. Normal vol, bp:
+
+| Expiry | Tenor | Market | $a$ = 0.0854 | $a$ = 0.03 |
+|---|---|---|---|---|
+| 9M | 1Y / 2Y / 3Y | 125.1 / 120.6 / 115.4 | 125.3 / 120.3 / 115.6 | 122.2 / 120.4 / 118.7 |
+| 1Y | 1Y / 2Y / 3Y | 126.5 / 120.4 / 115.4 | 125.7 / 120.6 / 115.9 | 122.6 / 120.7 / 119.0 |
+| 2Y | 1Y / 2Y / 3Y | 118.8 / 113.5 / 109.9 | 118.7 / 113.9 / 109.5 | 115.7 / 114.1 / 112.5 |
+| 3Y | 1Y / 2Y / 3Y | 112.0 / 107.5 / 104.4 | 112.4 / 107.9 / 103.7 | 109.6 / 108.0 / 106.4 |
+
+At a given expiry the market vol falls by 8 to 11 bp from the 1Y to the 3Y tenor. With $a$ = 0.03 the model falls by only 3 to 4 bp.
+
+**Result of step 2** (`results/hw_calibration.csv`): RMSE 1.19 bp.
+
+| Expiry | Market (bp) | Model (bp) | Error (bp) |
+|---|---|---|---|
+| 09/27 | 120.50 | 120.40 | −0.10 |
+| 12/27 | 121.18 | 119.72 | −1.46 |
+| 03/28 | 120.87 | 119.33 | −1.54 |
+| 06/28 | 120.46 | 119.39 | −1.07 |
+| 09/28 | 119.95 | 120.23 | 0.28 |
+| 12/28 | 118.13 | 118.97 | 0.84 |
+| 03/29 | 116.45 | 117.76 | 1.31 |
+| 06/29 | 114.74 | 116.55 | 1.81 |
+
+#### v. Rationale
+
+- **One factor.** The call depends mainly on one thing: the level of rates to 9/28/2029 on each call date. Pietersz and Pelsser (2005, p. 21) find that single-factor and multi-factor models hedge Bermudan swaptions almost equally well. Counter-evidence: Gatarek and Jabłecki (2021, Section 4) find one-factor Hull-White prices above those of multi-factor models, by almost 15% for a 20-year non-call 10; for their 6-year and 11-year non-call 1 deals the models are close. This bond is a 3-year non-call 1. On this bond a two-factor model moves the OAS by −0.4 bp (vi); it gives the call slightly more value than one factor does, the opposite sign to Gatarek and Jabłecki.
+- **Co-terminal swaptions for $\sigma$.** Exercising the call is like entering the swap that ends at the bond's maturity. Hull and White (2000, p. 11) calibrate a 5-year Bermudan to the 1×4, 2×3, 3×2 and 4×1 swaptions, and Pietersz and Pelsser (2005, p. 6) and Närhi (2026, p. 61) do the same. These sources price Bermudan swaptions; applying the set to a callable bond is this project's step.
+- **Co-terminal swaptions do not identify $a$.** With $a$ = 0.01, 0.03, 0.05 and 0.10 their RMSE is 1.12, 1.13, 1.14 and 1.22 bp. Russo and Torri (2019, pp. 15–16) describe the same problem: with one set of co-terminal swaptions the error surface is a long valley, and they advise adding swaptions.
+- **Same expiry, different tenors for $a$.** At one expiry, any level or time dependence of $\sigma$ moves all tenors together, so the fall of the vol with tenor is due to $a$ alone. Domagała (2026, pp. 14–15) uses such a set for $a$. The separate $\sigma$ per expiry keeps the term structure of vol from leaking into $a$: with a single $\sigma$ for all 12 cells, $a$ is 0.0965 and the RMSE is 1.09 bp.
+- **Which 12 cells is a judgment.** Their expiries and tenors enclose the call dates (0.85 to 2.6 years) and the remaining terms (up to 2 years). The estimate is stable inside this block (vi) and not outside it.
+- **Constant $\sigma$ in step 2.** Eight quotes, one parameter: no overfitting, and the error (1.2 bp) is small against the rest of the uncertainty. Hull and White (2000, p. 17) warn that many time-dependent parameters make the model's future behaviour implausible. Most of the Bermudan literature uses a piecewise-constant $\sigma(t)$; see vi.
+- **Gauss-Newton by the normal equations.** Each step is a linear regression, which the course solves this way (numerical analysis notes, 10/01). The parameters are few and well separated once $\sigma$ is free by expiry.
+- **Normal vols as targets.** VCUB quotes them, and Trolle and Schwartz (2014, p. 2313) note that most market participants think in normal vols because they are more uniform across the grid.
+
+#### vi. Alternatives
+
+**Mean reversion** (`results/mean_reversion.csv`; $\sigma$ recalibrated to the co-terminal set in each row; OAS at the BVAL mid):
+
+| Case | $a$ | RMSE of the fit (bp) | $\sigma$ (bp) | OAS (bp) |
+|---|---|---|---|---|
+| **12 near cells, one $\sigma$ per expiry (used)** | 0.0854 | 0.43 | 131.46 | **22.67** |
+| The same, leaving out one expiry or one tenor (7 cases) | 0.080–0.090 | 0.29–0.48 | 130.5–132.3 | 22.60–22.74 |
+| 12 near cells, a single $\sigma$ | 0.0965 | 1.09 | 133.45 | 22.51 |
+| 9M–3Y × 1Y–5Y (20 cells) | 0.0731 | 1.12 | 129.25 | 22.84 |
+| 1Y–10Y × 1Y–10Y (49 cells) | 0.0350 | 2.72 | 122.62 | 23.37 |
+| Fixed at 0.03 (used until 2026-12-25) | 0.03 | 2.48 | 121.76 | 23.44 |
+
+- **$a$ = 0.03 is the convention.** Ron (2000, p. 8) reports that Bloomberg fixed it at 0.03; Domagała (2026, p. 20) and Närhi (2026, p. 63) also fix it at 3%. It is close to the fit over the whole table, but it does not fit the part of the table that prices this bond. It is kept as a sensitivity.
+- **The choice moves the OAS by less than 1 bp** (22.46 to 23.44 for $a$ from 0.10 to 0.03), against 6.4 bp for half the bid–ask range.
+
+**Other choices**
+
+| Alternative | Effect on the OAS | Status |
+|---|---|---|
+| Piecewise-constant $\sigma(t)$, exact fit to the 8 swaptions | −0.18 bp | Not used: 8 parameters for a 0.2 bp change |
+| Two-factor Gaussian model, exact fit to the 8 swaptions | −0.43 bp (−0.25 bp against $\sigma(t)$) | Not used: small effect, and the correlation is not identified |
+| Swaption expiry on the notice date instead of the call date | −0.1 bp* | Not used |
+| Leave out swaptions 6 to 8 (tenor below 1Y) | −0.4 bp* | Not used |
+| Vega weights; price errors instead of vol errors | −0.2; −0.3 bp* | Not used |
+| Linear interpolation of total variance in expiry | +0.3 bp* | Not used |
+| `scipy.optimize.least_squares` | — | Test benchmark only |
+
+The first two rows come from `scripts/calibration_alternatives.py` (below). Those marked * are one-off checks that are not in the repository, measured at $a$ = 0.03.
+
+**Time-dependent volatility and a second factor** (`results/calibration_alternatives.csv`, `sigma_t.csv`; BVAL mid):
+
+| Model | RMSE, 8 co-terminal (bp) | RMSE, 12 near cells (bp) | OAS (bp) | Change (bp) |
+|---|---|---|---|---|
+| One factor, constant $\sigma$ (used) | 1.19 | 1.44 | 22.69 | — |
+| One factor, $\sigma(t)$ from 123 to 138 bp | 0 | 0.57 | 22.51 | −0.18 |
+| Two factors, $\rho$ = −0.67 (fitted) | 0 | 0.69 | 22.26 | −0.43 |
+| Two factors, $\rho$ fixed at −0.9 / −0.3 / 0 | 0 | 0.61 / 0.78 / 0.81 | 22.34 / 22.20 / 22.16 | −0.35 / −0.49 / −0.53 |
+
+- **Two-factor model.** $r_t = f(0,t) + x_1 + x_2$ with $dW_1 dW_2 = \rho\,dt$. Four parameters ($a_2, \sigma_1, \sigma_2, \rho$) are fitted to 20 VCUB swaptions (9M–3Y × 1Y, 2Y, 3Y, 5Y, 10Y); $a_1$ is set to 0.001 because the unconstrained fit drives it to zero. Both volatilities are then scaled by one piecewise-constant $c(t)$, so that the 8 co-terminal swaptions are matched exactly. The comparison with $\sigma(t)$ is therefore between models that agree on those 8 prices.
+- **$\rho$ is not identified by ATM swaptions.** The RMSE on the 20 cells is 1.25 bp at the best fit and 1.26 to 1.28 bp for $\rho$ from −0.9 to 0. The OAS moves by 0.2 bp over that range, so the conclusion does not depend on it.
+- **Second pricing method.** The PDE has one factor and one constant $\sigma$. These cases use backward induction over the 8 notice dates instead: the conditional expectation is a sum over a grid with the exact Gaussian transition density (trapezoidal rule). The FixedIncome2025 notes use the trapezoidal rule to derive Crank–Nicolson (18.1). No interpolation and no time steps between notice dates are needed. The production model stays on the PDE.
+- **By-product: an independent check of the PDE.** For the production model the quadrature gives 22.6886 bp and the PDE, extrapolated to zero grid size, 22.6886 bp (`results/quadrature_check.csv`). The 0.02 bp between 22.69 here and 22.67 elsewhere is the PDE grid error already in the error budget.
+
+#### vii. Assumptions and Limitations
+
+- **Volatility at the strike is missing.** The call strike is 5%, 50 to 66 bp above the forward swap rates, but the calibration uses ATM vols. Hull-White cannot be fitted to a smile (notes 21.41): with one $\sigma$ its normal vol at 5% differs from ATM by only 0.1 to 0.3 bp.
+  - *Size.* A 1 bp change in all vols moves the OAS by 0.50 bp: 25.16 at −5 bp, 20.17 at +5 bp (`results/vol_level.csv`).
+  - *Evidence from other dates.* Adachi et al. (2026, Figures 4, 12 and 16) plot USD SOFR smiles for three days in 2024–2025. Read off the figures and converted to normal vol, the vol 50 bp above ATM differs from ATM by −2.4 to +0.2 bp (1Y×2Y) and +2.5 to +3.1 bp (3Y×2Y). Trolle and Schwartz (2014, Table 2) report the skewness of USD swap rates for 2001–2010. Converted with a skew-normal distribution, it implies +1.9 to +3.2 bp on average at 50 to 66 bp above ATM (1Y×2Y and 2Y×2Y), and −1.6 to +8.1 bp within one standard deviation.
+  - *Implication.* That range is worth about +0.8 to −4 bp of OAS, less than half the bid–ask range. It shows the order of magnitude only. It is not the smile of 2026-11-23 and is not used in any price. The off-ATM VCUB pages of that date are still to be collected.
+- **$a$ is local.** It describes 9M–3Y expiries and 1Y–3Y tenors. A 30-year MBS needs its own estimate; the table gives 0.035 for 1Y–10Y × 1Y–10Y.
+- **$a$ is high for the literature.** Pietersz and Pelsser (2005, p. 21) call 10% usually a high level; Russo and Torri (2019, p. 14) estimate 0.022 to 0.141 on EUR data for 2011–2016. Närhi (2026, p. 52, citing Andersen and Piterbarg) notes that calibrating $a$ often makes pricing unstable, so it is commonly left as a user input. Only one date is available here, so stability over time is not tested.
+- **Constant $\sigma$ and one factor**: the errors show a pattern, negative for swaptions 1 to 4 and positive for 5 to 8. Removing it with $\sigma(t)$ lowers the OAS by 0.2 bp, and a second factor by another 0.3 bp (vi). Both were tested on one date and one bond; a longer non-call structure or an MBS may react more.
+- **Terms differ slightly**: the bond pays semiannual 30/360 coupons, the swaptions annual ACT/360; the swaptions expire on the call date, not on the notice date.
+- **Bilinear interpolation** is used in practice (Närhi, 2026, p. 55; Pietersz and Pelsser, 2005, p. 11) but is not in the numerical analysis notes, which cover one dimension only. The flat vol for tenors below 1Y is an assumption.
+- **Timing.** The VCUB, curve and bond prices may be from different times on 11/23. Bloomberg's OAS1 page, stamped 3 PM, shows 120.7 for 1Y×2Y against 120.35 on VCUB.
+
+#### viii. Testing
+
+`tests/test_hull_white.py`:
+
+| Test | Result | Test name |
+|---|---|---|
+| Model reproduces the initial curve | To $10^{-14}$ relative | `test_bond_reconstruction_fits_curve` |
+| Zero-coupon option put–call parity; ATM payer = receiver | To $10^{-14}$; $10^{-10}$ relative | `test_zcb_option_put_call_parity`, `test_atm_payer_equals_receiver` |
+| Jamshidian price vs numerical integration under the forward measure (`scipy.integrate.quad`) | To $10^{-7}$ relative | `test_jamshidian_matches_numerical_integration` |
+| VCUB interpolation returns the quoted cells; the 12 swaptions carry the quoted vols | Exact | `test_vcub_interpolation_hits_grid`, `test_vcub_swaptions_read_the_quoted_cells` |
+| **V2:** known $a$ (0.02, 0.0854, 0.15) and four $\sigma$'s recovered from model vols | To $10^{-6}$ relative | `test_mean_reversion_recovered_from_model_vols` |
+| **V2:** known $\sigma$ recovered from model vols | To $10^{-9}$ relative | `test_sigma_recovered_from_model_vols` |
+| $a$ and RMSE vs `scipy.optimize.least_squares` on market vols, from starting values 0.01 and 0.2 | $a$ to $10^{-5}$ relative | `test_mean_reversion_matches_scipy_least_squares` |
+| One tenor per expiry is rejected ($a$ not identified) | Raises | `test_mean_reversion_needs_two_tenors` |
+| Production values: $a$ = 0.0854, RMSE below 0.5 bp and 1.3 bp | Holds | `test_production_calibration` |
+| Stored results: $a$ stays in 0.079–0.092 when one expiry or tenor is left out | Holds | `test_stored_mean_reversion_results` |
+
+`tests/test_gaussian.py` (alternatives in vi):
+
+| Test | Result | Test name |
+|---|---|---|
+| One factor with constant $\sigma$ equals the production closed forms | To $10^{-10}$ relative | `test_one_factor_equals_hull_white` |
+| Two-factor swaption vs `scipy.integrate.dblquad`; put–call parity | To $10^{-4}$ relative; $10^{-12}$ | `test_two_factor_swaption_matches_dblquad`, `test_two_factor_swaption_put_call_parity` |
+| Two factors with equal mean reversion reduce to one factor: swaption vols; OAS | To $10^{-6}$ relative; 0.002 bp | `test_degenerate_two_factor_swaptions`, `test_degenerate_two_factor_oas` |
+| Two-factor fit vs `scipy.optimize.least_squares` | RMSE to $10^{-7}$ relative | `test_two_factor_fit_matches_scipy` |
+| $\sigma(t)$ and $c(t)$ match the 8 co-terminal vols | To $10^{-6}$ bp | `test_scale_calibration_is_exact` |
+| Variance accumulates correctly across a change of volatility | To $10^{-12}$ relative | `test_piecewise_scale_is_consistent` |
+| Quadrature without the call equals the discounted cash flows | To $10^{-6}$ per 100 | `test_quadrature_bullet_is_exact` |
+| **V3:** production OAS by quadrature vs PDE extrapolated from $m$ = 200 and 400 | To 0.001 bp | `test_quadrature_matches_pde` |
+| Stored results: the alternatives match the 8 vols and change the OAS by 0 to −0.6 bp | Holds | `test_stored_calibration_alternatives` |
 
 ## Part III. Callable Bond Pricing
 
@@ -471,16 +646,16 @@ $$
 - The condition has a kink, so cell averaging and the Rannacher steps apply on the notice date.
 - `results/call_boundary.csv` gives the critical short rate on each notice date, with the OAS (`r_star_pct`) and without it (`r_star_ex_oas_pct`).
 
-Results (BVAL mid, $\sigma$ = 121.75 bp):
+Results (BVAL mid, $a$ = 0.0854, $\sigma$ = 131.46 bp):
 
 | | Decision on the call date | 5 business days' notice |
 |---|---|---|
-| OAS (bp) | 22.98 | 23.44 |
-| Option cost (bp) | 46.29 | 45.82 |
-| Option value (per 100) | 1.246 | 1.234 |
-| Effective duration (years) | 1.665 | 1.667 |
-| Effective convexity | −51.4 | −51.9 |
-| First critical short rate, without OAS | 4.14% on 9/28/2027 | 4.14% on 9/21/2027 |
+| OAS (bp) | 22.16 | 22.67 |
+| Option cost (bp) | 47.11 | 46.60 |
+| Option value (per 100) | 1.269 | 1.255 |
+| Effective duration (years) | 1.660 | 1.662 |
+| Effective convexity | −50.6 | −51.1 |
+| First critical short rate, without OAS | 4.11% on 9/28/2027 | 4.10% on 9/21/2027 |
 
 #### v. Rationale
 
@@ -493,15 +668,15 @@ Results (BVAL mid, $\sigma$ = 121.75 bp):
 
 | Alternative | Status |
 |---|---|
-| Decide on the call date (ignore notice) | Used until 2026-12-25; OAS 0.46 bp lower. Still available with `notice_days = 0` |
+| Decide on the call date (ignore notice) | Used until 2026-12-25; OAS 0.50 bp lower. Still available with `notice_days = 0` |
 | Discount factor over the notice period from a second PDE solve | Not needed: closed form available in Hull-White |
-| 10 business days' notice | Sensitivity only: OAS 23.91 bp |
+| 10 business days' notice | Sensitivity only: OAS 23.18 bp |
 
 #### vii. Assumptions and Limitations
 
 - The issuer always gives notice on the last permitted date and calls whenever that is cheaper on the model. Refinancing costs and slower or partial calls are not modelled.
 - Call payments are placed on the unadjusted call date, also when it is not a business day.
-- The calibration is unchanged: each co-terminal swaption still expires on the call date, not on the notice date.
+- Each co-terminal swaption still expires on the call date, not on the notice date.
 
 #### viii. Testing
 
@@ -552,7 +727,7 @@ The market dirty price is BVAL mid 99.3805 plus accrued interest, 100.1583 per 1
 #### vii. Assumptions and Limitations
 
 - The bracket $[-200, 500]$ bp must contain the root; a price outside the range raises an error instead of extrapolating.
-- The tolerance bounds the error in $s$ for the discretized model only. The grid error in the OAS (0.023 bp) is about $10^6$ times larger, so the root tolerance is not a binding source of error.
+- The tolerance bounds the error in $s$ for the discretized model only. The grid error in the OAS (0.021 bp) is about $10^6$ times larger, so the root tolerance is not a binding source of error.
 
 #### viii. Testing
 
@@ -586,21 +761,21 @@ Show what the model adds to risk measurement: compare the effective duration fro
 - Redemption on a call date: coupons paid up to that date plus par, plus accrued interest when the call date is off the coupon cycle (12/28 and 6/28 dates).
 - Yield to worst: the lowest yield over all 8 call dates and maturity.
 - Effective duration: $D_{\text{eff}} = (P_{-} - P_{+})/(2\,\Delta y\,P_0)$, $\Delta y = 25$ bp.
-- Outputs `results/duration_comparison.csv`, `figures/duration_comparison.png` (the yield-to-worst jump is placed where the interpolated PDE price crosses par clean, −39.8 bp).
+- Outputs `results/duration_comparison.csv`, `figures/duration_comparison.png` (the yield-to-worst jump is placed where the interpolated PDE price crosses par clean, −39.9 bp).
 
 Results (years):
 
 | Shift (bp) | Model effective | Yield to worst | To maturity | To first call |
 |---|---|---|---|---|
-| −100 | 1.17 | 0.82 (first call) | 2.61 | 0.82 |
+| −100 | 1.18 | 0.82 (first call) | 2.61 | 0.82 |
 | −50 | 1.40 | 0.81 (first call) | 2.60 | 0.81 |
-| 0 (today) | 1.67 | 2.60 (maturity) | 2.60 | 0.81 |
+| 0 (today) | 1.66 | 2.60 (maturity) | 2.60 | 0.81 |
 | +100 | 2.16 | 2.59 (maturity) | 2.59 | 0.80 |
 
 #### v. Rationale
 
-- Yield to worst is the market's quick convention for callables: it assumes the bond is either called on the worst date or never called. At today's price (clean 99.38, below par) the worst date is maturity, so it reports 2.60 years, 56% above the model's 1.67.
-- The worst date switches from maturity to the first call when the clean price crosses par (about −40 bp here), so the convention's duration jumps from 2.60 to 0.81. The model's duration moves smoothly (0.95 to 2.41 over ±175 bp) because it values both outcomes under the calibrated volatility; this is the negative convexity on the previous slide.
+- Yield to worst is the market's quick convention for callables: it assumes the bond is either called on the worst date or never called. At today's price (clean 99.38, below par) the worst date is maturity, so it reports 2.60 years, 56% above the model's 1.66.
+- The worst date switches from maturity to the first call when the clean price crosses par (about −40 bp here), so the convention's duration jumps from 2.60 to 0.81. The model's duration moves smoothly (0.96 to 2.41 over ±175 bp) because it values both outcomes under the calibrated volatility; this is the negative convexity on the previous slide.
 - No new numerics: the yields use the project's Brent solver; the durations use existing PDE prices.
 
 #### vi. Alternatives
@@ -608,13 +783,13 @@ Results (years):
 | Alternative | Status |
 |---|---|
 | Bloomberg YAS yield-to-worst duration as a benchmark | Not in the screenshot set; computed here from the street-convention formula |
-| Effective duration from a finer shift grid | The ±25 bp central difference matches `risk_deep_dive.csv` (1.667); a finer grid would only move the curve slightly |
+| Effective duration from a finer shift grid | The ±25 bp central difference matches `risk_deep_dive.csv` (1.662); a finer grid would only move the curve slightly |
 
 #### vii. Assumptions and Limitations
 
 - Parallel shifts only; the model price stands in for the market price at each shift.
 - Street convention here uses 30/360 periods from settlement and fractional-period compounding; Bloomberg's exact yield conventions may differ slightly.
-- Durations by yield (street) and by zero-curve shift (model) are measured against different rates; for the no-call bond at its model price (101.39) the two give 2.61 by yield and 2.67 by curve shift, so the comparison is accurate to about 0.06 years.
+- Durations by yield (street) and by zero-curve shift (model) are measured against different rates; for the no-call bond at its model price (101.41) the two give 2.61 by yield and 2.67 by curve shift, so the comparison is accurate to about 0.06 years.
 
 #### viii. Testing
 
@@ -651,21 +826,21 @@ Bloomberg, 2026-11-23, screenshots 31–33 and 40–45 (DES, DES Schedules, HP).
 
 - `pricing.bonds.load_peers()` builds a `CallableBond` per row; `semiannual_dates(first, maturity)` generates coupon dates every 6 months and appends the maturity when it is off the cycle.
 - `CallableBond.cashflows()`: each coupon is $100\,c\,D_{30/360}(t_{i-1}, t_i)/360$ with $t_0$ the accrual date. This equals $100c/2$ for a full period (all coupons of the deep-dive bond, unchanged) and gives a short final coupon for 5.22 08/29/29 (150 days, 2.175) and 5 06/29/29 (90 days, 1.25).
-- Curve from Part I; $a = 0.03$ and $\sigma = 121.75$ bp calibrated to the deep-dive bond's co-terminal swaptions (Part II), used for every bond.
+- Curve from Part I; $a$ = 0.0854 and $\sigma$ = 131.46 bp from Part II ($\sigma$ calibrated to the deep-dive bond's co-terminal swaptions), used for every bond.
 - Output `results/peer_oas.csv` (bond, CUSIP, coupon, maturity, first call, price source, clean price, OAS, Z-spread, option cost); `figures/peer_spreads.png` (mid-price Z-spread split into OAS and option cost; whisker = OAS from the ask to the bid price).
 
 Results (bp, mid price):
 
 | Bond | Mid price | OAS (ask–bid) | Option cost | Z-spread |
 |---|---|---|---|---|
-| FHLB 5 09/28/29 | 99.3805 | 23.4 (17.0–29.8) | 45.8 | 69.3 |
-| FHLB 4½ 08/27/29 | 98.270 | 37.8 (32.1–43.4) | 26.0 | 63.7 |
-| FHLB 5.22 08/29/29 | 99.686 | 28.3 (23.1–33.4) | 51.4 | 79.8 |
-| FHLB 5 06/29/29 | 99.3815 | 30.5 (24.9–35.9) | 40.6 | 71.1 |
+| FHLB 5 09/28/29 | 99.3805 | 22.7 (16.2–29.1) | 46.6 | 69.3 |
+| FHLB 4½ 08/27/29 | 98.270 | 37.1 (31.4–42.7) | 26.6 | 63.7 |
+| FHLB 5.22 08/29/29 | 99.686 | 27.4 (22.2–32.6) | 52.3 | 79.8 |
+| FHLB 5 06/29/29 | 99.3815 | 29.5 (23.9–35.0) | 41.6 | 71.1 |
 
 #### v. Rationale
 
-- The OAS removes the value of the call, so it is the spread that can be compared across bonds with different coupons and call schedules; the Z-spread mixes credit and liquidity with option value (Z-spread minus OAS ranges from 26 to 51 bp here).
+- The OAS removes the value of the call, so it is the spread that can be compared across bonds with different coupons and call schedules; the Z-spread mixes credit and liquidity with option value (Z-spread minus OAS ranges from 27 to 52 bp here).
 - Same issuer, same structure (quarterly Bermudan after one year) and maturities within 3 months keep the comparison close to like-for-like, using data already in the project.
 - The option cost moves with coupon and call schedule as expected: lowest for the 4½% bond (price 98.27, the call is out of the money), highest for the 5.22% bond.
 
@@ -681,7 +856,7 @@ Results (bp, mid price):
 
 - One $\sigma$ for all four bonds, calibrated to the deep-dive bond's call dates; the peers' call dates differ by 1–3 months. The $\sigma$ sensitivity of the deep-dive OAS (error budget) shows the size of this effect: a change in $\sigma$ moves each bond's OAS and option cost in opposite directions by the same amount.
 - The model uses at-the-money normal vols. The 4½% bond's call is further out of the money, so a volatility skew would change its option cost more than the others'. Part of its higher OAS may reflect this.
-- BVAL bid/ask are evaluated prices, not trades. At mid the deep-dive bond has the lowest OAS (4.9–14.3 bp below the peers), but its ask–bid OAS range overlaps those of 5.22 08/29/29 and 5 06/29/29; only the gap to the 4½% bond is larger than the bid–ask range.
+- BVAL bid/ask are evaluated prices, not trades. At mid the deep-dive bond has the lowest OAS (4.8–14.4 bp below the peers), but its ask–bid OAS range overlaps those of 5.22 08/29/29 and 5 06/29/29; only the gap to the 4½% bond is larger than the bid–ask range.
 - Issue sizes differ (45–106.5 USD mm); liquidity is not modelled.
 - The short final coupon is computed with 30/360 accrual from the last regular date; the Bloomberg Coupons page was not captured to confirm it.
 
@@ -726,8 +901,8 @@ OAS difference against the deep-dive bond at tradable sides (bp):
 
 | | 5.22 08/29/29 | 5 06/29/29 | 4½ 08/27/29 |
 |---|---|---|---|
-| Buy new | +6.2 | +7.9 | +15.1 |
-| Switch out of the deep-dive bond | −6.7 | −4.9 | +2.3 |
+| Buy new | +6.1 | +7.8 | +15.2 |
+| Switch out of the deep-dive bond | −6.8 | −5.1 | +2.3 |
 
 The signs are the same with call thresholds of 0.25 and 0.5.
 
@@ -735,43 +910,43 @@ OAS (bp, mid price):
 
 | Case | 5 09/28/29 | 5.22 08/29/29 | 5 06/29/29 | 4½ 08/27/29 |
 |---|---|---|---|---|
-| Base | 23.4 | 28.3 | 30.5 | 37.8 |
-| $\sigma$ × 0.8 | 35.0 | 39.9 | 40.9 | 46.8 |
-| $\sigma$ × 1.2 | 11.7 | 16.6 | 19.8 | 27.9 |
-| Threshold 0.25 | 26.6 | 31.7 | 33.8 | 40.2 |
-| Threshold 0.5 | 31.3 | 36.9 | 40.6 | 43.7 |
+| Base | 22.7 | 27.4 | 29.5 | 37.1 |
+| $\sigma$ × 0.8 | 34.4 | 39.2 | 40.2 | 46.3 |
+| $\sigma$ × 1.2 | 10.7 | 15.6 | 18.7 | 27.1 |
+| Threshold 0.25 | 25.7 | 30.8 | 32.7 | 39.5 |
+| Threshold 0.5 | 30.8 | 36.3 | 39.7 | 43.2 |
 
 Relative value (mid price):
 
 | | 5 09/28/29 | 5.22 08/29/29 | 5 06/29/29 | 4½ 08/27/29 |
 |---|---|---|---|---|
 | Moneyness (bp) | 50 | 72 | 50 | −2 |
-| Effective duration (years) | 1.67 | 1.54 | 1.60 | 1.94 |
+| Effective duration (years) | 1.66 | 1.54 | 1.59 | 1.93 |
 | Treasury spread (bp) | 55 | 67 | 59 | 50 |
 | Z-spread (bp) | 69.3 | 79.8 | 71.1 | 63.7 |
-| Option cost (bp) | 45.8 | 51.4 | 40.6 | 26.0 |
-| OAS (bp) | 23.4 | 28.3 | 30.5 | 37.8 |
-| Deep-dive bond richer by (per 100) | — | 0.08 | 0.12 | 0.24 |
-| Break-even $\sigma$ gap (bp) | — | 10 | 15 | 30 |
+| Option cost (bp) | 46.6 | 52.3 | 41.6 | 26.6 |
+| OAS (bp) | 22.7 | 27.4 | 29.5 | 37.1 |
+| Deep-dive bond richer by (per 100) | — | 0.08 | 0.12 | 0.25 |
+| Break-even $\sigma$ gap (bp) | — | 11 | 15 | 32 |
 
-Hedge of USD 10 million face: DV01 USD 1,673 per bp; key-rate durations 0.50 / 0.46 / 0.71 years (1Y / 2Y / 3Y); swaps of USD 4.77 / 2.29 / 2.61 million, or USD 5.83 million of the 3Y swap alone; vega −USD 804 per +1 bp of $\sigma$. After the matched swaps the position still loses USD 27,000 / 26,000 for −100 / +100 bp and USD 96,000 / 91,000 for −200 / +200 bp.
+Hedge of USD 10 million face: DV01 USD 1,667 per bp; key-rate durations 0.50 / 0.47 / 0.70 years (1Y / 2Y / 3Y); swaps of USD 4.79 / 2.33 / 2.55 million, or USD 5.81 million of the 3Y swap alone; vega −USD 753 per +1 bp of $\sigma$. After the matched swaps the position still loses USD 27,000 / 26,000 for −100 / +100 bp and USD 95,000 / 90,000 for −200 / +200 bp.
 
 #### v. Rationale
 
 - **The conclusion is stated at tradable sides.** Overlapping bid–ask ranges are not a test: a buyer pays both asks, a holder sells at the bid. New money gets more model OAS in all three peers; a holder gains only by moving to the 4½% bond, and only 2 bp.
 - **The level of the OAS is not reliable.** A 20% change in $\sigma$ moves the OAS by about 12 bp, more than twice the gap to the next bond, but moves all four bonds together.
 - **A common $\sigma$ shock is a weak test**, so two tests that treat the bonds differently are added: the call threshold, whose effect depends on moneyness, and the break-even $\sigma$ gap, which moves one bond only.
-- **The two 5% bonds are the cleanest pair**: same moneyness (50 bp) and nearly the same clean price. In the model's decomposition the 7.0 bp OAS gap is 5.2 bp of option cost and 1.8 bp of Z-spread. This is an identity, not evidence of mispricing: the deep-dive bond has one more call date, matures three months later and is more than twice the size, so liquidity could explain a lower OAS.
-- **The break-even $\sigma$ gaps (10, 15, 30 bp) are compared with the spread of the per-swaption $\sigma$ (120.0–123.3 bp)**, not with the calibration RMSE: the RMSE is in swaption normal vol, a different quantity.
+- **The two 5% bonds are the cleanest pair**: same moneyness (50 bp) and nearly the same clean price. In the model's decomposition the 6.8 bp OAS gap is 5.0 bp of option cost and 1.8 bp of Z-spread. This is an identity, not evidence of mispricing: the deep-dive bond has one more call date, matures three months later and is more than twice the size, so liquidity could explain a lower OAS.
+- **The break-even $\sigma$ gaps (11, 15, 32 bp) are compared with the spread of the per-swaption $\sigma$ (129.4–133.1 bp)**, not with the calibration RMSE: the RMSE is in swaption normal vol, a different quantity.
 - **Three key rates** span the bond's cash flows, which end in 2.8 years.
 
 #### vi. Alternatives
 
 | Alternative | Status |
 |---|---|
-| Threshold of 1 point per 100 | Not reported: too large to be a plausible refinancing hurdle for this bond, whose call is worth 1.23 |
+| Threshold of 1 point per 100 | Not reported: too large to be a plausible refinancing hurdle for this bond, whose call is worth 1.25 |
 | Comparison with yield-to-worst hedging | Not used on the web page: callable desks hedge with option-adjusted duration |
-| Volatility skew by strike | Needs swaption quotes away from the money |
+| Volatility skew by strike | Needs swaption quotes away from the money (Part II vii) |
 | Hedging vega with a swaption | Not sized: exposure is reported only |
 
 #### vii. Assumptions and Limitations
@@ -841,34 +1016,34 @@ Comparables (BVAL mid):
 
 | Bond | Moneyness (bp) | Duration (years) | OAS (bp) | Target price at this OAS |
 |---|---|---|---|---|
-| 5.22 08/29/29 | 71.7 | 1.54 | 28.3 | 99.298 |
-| 5 06/29/29 (closest) | 49.6 | 1.60 | 30.5 | 99.262 |
-| 4½ 08/27/29 | −1.6 | 1.94 | 37.8 | 99.136 |
-| 4.223 05/07/29 | −33.3 | 1.89 | 41.3 | 99.073 |
-| 4 03/23/29 | −56.6 | 1.90 | 42.9 | 99.045 |
+| 5.22 08/29/29 | 71.7 | 1.54 | 27.4 | 99.300 |
+| 5 06/29/29 (closest) | 49.6 | 1.59 | 29.5 | 99.265 |
+| 4½ 08/27/29 | −1.6 | 1.93 | 37.1 | 99.134 |
+| 4.223 05/07/29 | −33.3 | 1.88 | 40.6 | 99.073 |
+| 4 03/23/29 | −56.6 | 1.89 | 42.2 | 99.044 |
 
-Target bond (moneyness 49.6 bp; BVAL mid 99.3805, OAS 23.4 bp):
+Target bond (moneyness 49.6 bp; BVAL mid 99.3805, OAS 22.7 bp):
 
 | Method | OAS (bp) | Clean price | Largest residual (bp) |
 |---|---|---|---|
-| **Line on moneyness** | 30.9 | **99.253** | 0.7 |
-| Line on duration | 32.7 | 99.223 | 3.6 |
-| Closest comparable | 30.5 | 99.262 | — |
-| Average gap | 27.1 | 99.319 | — |
+| **Line on moneyness** | 30.1 | **99.256** | 0.8 |
+| Line on duration | 31.9 | 99.224 | 3.7 |
+| Closest comparable | 29.5 | 99.265 | — |
+| Average gap | 26.3 | 99.319 | — |
 
-The model-implied price is 99.25, range 99.22–99.32, which is 0.13 below the BVAL mid.
+The model-implied price is 99.26, range 99.22–99.32, which is 0.12 below the BVAL mid.
 
 | Hypothetical quote | Implied OAS (bp) | Rate rise alone (bp) | $\sigma$ rise alone (bp) | Reading |
 |---|---|---|---|---|
-| 99.25 | 31.2 | 7.7 | 16.2 | On the line (30.9): supported, review the price |
-| 99.00 | 45.4 | 22.0 | 47.2 | Above all five comparables (28.3–42.9): keep, ask for a trade or quote |
+| 99.25 | 30.4 | 7.7 | 17.3 | On the line (30.1): supported, review the price |
+| 99.00 | 44.7 | 22.1 | 50.3 | Above all five comparables (27.4–42.2): keep, ask for a trade or quote |
 
 #### v. Rationale
 
 - **OAS, not price or yield, is carried from one bond to another**: it removes the value of each bond's own call schedule. Differences in maturity and number of calls are priced by the PDE and are not adjusted a second time.
 - **A line instead of weights.** Weights for individual comparables would be subjective. Bloomberg's BVAL document shows an agency callable priced from a fitted line of OAS over the issuer's callable bonds (Figure 4).
-- **Moneyness on the axis** is a choice of this project; BVAL uses duration. It fits these five bonds better (largest residual 0.7 against 3.6 bp), and it does not depend on the target's price, while its effective duration does. The choice was made after seeing the data, so both results are reported.
-- **The estimate barely depends on $\sigma$**: 99.265 / 99.253 / 99.242 for $\sigma$ × 0.8 / 1 / 1.2, although the OAS level moves by about 11 bp. The same $\sigma$ is used to infer the OAS and to price, so most of its effect cancels.
+- **Moneyness on the axis** is a choice of this project; BVAL uses duration. It fits these five bonds better (largest residual 0.8 against 3.7 bp), and it does not depend on the target's price, while its effective duration does. The choice was made after seeing the data, so both results are reported.
+- **The estimate barely depends on $\sigma$**: 99.267 / 99.256 / 99.245 for $\sigma$ × 0.8 / 1 / 1.2, although the OAS level moves by about 11 bp. The same $\sigma$ is used to infer the OAS and to price, so most of its effect cancels.
 - **Regression by the normal equations** is the method of the course (Numerical analysis notes, 10/01, "Regression"). With two parameters and centred $x$ the system is diagonal, so squaring the condition number does no harm.
 
 Comparison with BVAL (public document of March 2024). The method follows its idea and does not reproduce it:
@@ -896,7 +1071,7 @@ OAS levels are therefore not comparable with Bloomberg's.
 - **The inputs are not independent.** All five prices are BVAL evaluations, and BVAL may itself price these bonds from a line of OAS. A close fit shows consistency with BVAL, not that the market trades there. No trades have been checked.
 - The result says the target bond is priced richer than these five bonds imply. It does not show that 99.38 is wrong: a direct quote or trade on the bond, or its larger size (USD 106.5 million against 45–85), could explain the gap.
 - Five bonds on one date do not support statistical inference, and no confidence interval is given.
-- Part of the slope may come from the model. No volatility skew is included, and the slope moves from −0.07 to −0.16 when $\sigma$ goes from × 0.8 to × 1.2.
+- Part of the slope may come from the model. No volatility skew is included, and the slope moves from −0.08 to −0.16 when $\sigma$ goes from × 0.8 to × 1.2.
 - The target lies inside the range of the comparables' moneyness, but only one of them (5.22%) is above it.
 - The average gap starts on 11/2 because the closest comparable fell by 0.43 between 10/30 and 11/2 while the target rose by 0.06; the cause is unknown. On 11/23 the gap was −0.001 against an average of −0.062, but values near zero also occurred on 11/5 and 11/6.
 
@@ -912,10 +1087,10 @@ OAS levels are therefore not comparable with Bloomberg's.
 | The target's own OAS does not affect its estimate | Exact | `test_target_price_is_not_an_input` |
 | Stored results agree with `relative_value.csv` and with each other | To $10^{-3}$ | `test_stored_results_are_consistent` |
 | Leave-one-out price errors (moneyness) are inside half the bid–ask spread | Largest 0.029 against 0.080–0.118 | `test_leave_one_out_errors_within_half_bid_ask` |
-| Estimate moves by less than 0.03 for $\sigma$ ± 20% | 0.023 | `test_estimate_barely_depends_on_sigma` |
+| Estimate moves by less than 0.03 for $\sigma$ ± 20% | 0.022 | `test_estimate_barely_depends_on_sigma` |
 | 99.25 lies on the line; 99.00 lies above all comparables | Holds | `test_challenge_quotes_fall_on_both_sides_of_the_peers` |
 
-With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.116) exceeds half the bid–ask spread (0.109).
+With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.118) exceeds half the bid–ask spread (0.109).
 
 ## Part IV. Mortgage Pass-Through OAS
 
@@ -927,6 +1102,8 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.116) exceeds
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-25 | II Calibration (alternatives) | New `model/gaussian.py`, `pricing/quadrature.py`, `scripts/calibration_alternatives.py`, `tests/test_gaussian.py`; results `calibration_alternatives.csv`, `sigma_t.csv`, `quadrature_check.csv`. Existing code and results unchanged | The $\sigma(t)$ and two-factor checks were one-off calculations and could not be reproduced from the repository. Redone at $a$ = 0.0854: −0.18 and −0.43 bp on the OAS. The new pricer also confirms the PDE to 0.001 bp |
+| 2026-12-25 | II Calibration ($a$) | $a$ is estimated from 12 VCUB swaptions (9M–3Y × 1Y–3Y, one $\sigma$ per expiry) instead of fixed at 0.03: new `calibrate_mean_reversion`, `vcub_swaptions` and `calibrate` in `model/calibration.py`; all scripts take $a$ and $\sigma$ from `calibrate`. New `scripts/mean_reversion.py` and results `mean_reversion.csv`, `mean_reversion_fit.csv`, `vol_level.csv`. The $a$ range in the error budget is now 0.03 to 0.10 (was 0.01 to 0.05). Part II written. All Part III results and figures recomputed | $a$ = 0.03 did not fit the swaptions that surround this bond (RMSE 2.48 bp against 0.43). $a$ 0.03 → 0.0854, $\sigma$ 121.76 → 131.46 bp. At mid: OAS 23.44 → 22.67 bp, option cost 45.82 → 46.60, effective duration 1.667 → 1.662. Price from comparables 99.253 → 99.256; the deep-dive bond keeps the lowest OAS in every case |
 | 2026-12-25 | 1.2, 1.3 (sources) | Global solution now rests on Hagan and West (2006, pp. 92–93), and the 3Y cutoff on the FixedIncome2025 notes (5.3) and Heitfield and Park (2019). Finastra (2020) and Andersen and Piterbarg (2010) removed; no numbers change | Sources limited to papers, central banks, official documents and the course notes that were read in the original. Finastra is a vendor white paper; the book was not read |
 | 2026-12-25 | 1.2 Bootstrap (short end) | `formal_inputs` now uses 8 OIS quotes (2W, 2M, 4M, 5M, 6M, 8M, 10M, 1Y) on the 8 FOMC segments, with no constraints. The previous curve (4 SR3 futures at settlement, three assumptions) is kept as `futures_inputs`. New `held_out_swaps`, `scripts/compare_short_end.py`, `results/short_end_*.csv`; tests updated. All Part III results and figures recomputed | The futures settle at 15:00 New York time and do not match the swap quotes; this created a 13 bp step on 9/16/2027. At mid: OAS 23.70 → 23.44 bp, option cost 45.59 → 45.82, effective duration 1.672 → 1.667. Price from comparables stays at 99.25 and the deep-dive bond keeps the lowest OAS in every case |
 | 2026-12-25 | 1.2, 1.3 | Statement that Bloomberg's OAS is quoted against S490 removed; effect of the spline cutoff on forwards and OAS added | Bloomberg's index methodology measures OAS against the Treasury curve; the cutoff check was open |
@@ -969,6 +1146,14 @@ With duration on the axis, one leave-one-out error (4½ 08/27/29, 0.116) exceeds
 - CME Group Benchmark Administration (January 2026). *CME Term SOFR Reference Rates Benchmark Methodology*, version 1.5.1. https://www.cmegroup.com/market-data/files/cme-term-sofr-reference-rates-benchmark-methodology.pdf
 - CME Group (October 2022). Special Executive Report 9062 (daily settlement procedure of three-month SOFR futures). https://www.cmegroup.com/notices/ser/2022/10/SER-9062.pdf
 - Skov, J. B. and Skovmand, D. (2021). Dynamic Term Structure Models for SOFR Futures. arXiv:2103.11180.
+- Hull, J. and White, A. (2000). The General Hull-White Model and Super Calibration. NYU Working Paper FIN-00-024 (page numbers are PDF pages); published in *Financial Analysts Journal*, 57(6), 34–43 (2001). https://archive.nyu.edu/handle/2451/26690
+- Pietersz, R. and Pelsser, A. (2005). A Comparison of Single Factor Markov-functional and Multi Factor Market Models. Working paper (page numbers); published in *Review of Derivatives Research*, 13(3), 245–272 (2010). https://doi.org/10.1007/s11147-009-9050-5
+- Russo, V. and Torri, G. (2019). Calibration of One-Factor and Two-Factor Hull–White Models Using Swaptions. *Computational Management Science*, 16, 275–295 (page numbers are those of the author's version). https://doi.org/10.1007/s10287-018-0323-z
+- Gatarek, D. and Jabłecki, J. (2021). Between Scylla and Charybdis: The Bermudan Swaptions Pricing Odyssey. *Mathematics*, 9(2), 112. https://doi.org/10.3390/math9020112
+- Domagała, K. (2026). Calibration of the Hull–White One-Factor Model for Amortizing Bermudan Swaptions: How Much Calibration Is Actually Necessary? arXiv:2611.36234 (preprint).
+- Närhi, V. (2026). *Calibration of Bermudan Swaptions*. Master's thesis, Aalto University.
+- Trolle, A. and Schwartz, E. (2014). The Swaption Cube. *Review of Financial Studies*, 27(8), 2307–2353. https://doi.org/10.1093/rfs/hhu015
+- Adachi, R., Fukasawa, M., Iida, N. et al. (2026). Rough SABR Forward Market Model. arXiv:2509.25975 (preprint).
 - Ron, U. (2000). A Practical Guide to Swap Curve Construction. Bank of Canada Working Paper 2000-17. https://doi.org/10.34989/swp-2000-17
 - ISDA (May 2026). *SwapsInfo First Quarter of 2026 Review*. https://www.isda.org/a/yd6iE/SwapsInfo-First-Quarter-of-2026-Review.pdf
 - Federal Home Loan Bank of Indianapolis (2026). Form 10-K for 2025. https://www.sec.gov/Archives/edgar/data/1331754/000133175426000058/fhlbi-20251231.htm

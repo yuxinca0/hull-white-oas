@@ -1,8 +1,8 @@
 """Relative value: OAS, Z-spread and option cost of FHLB callables maturing near FHLB 5 09/28/29.
 
 Inputs: data/raw/bloomberg/fhlb_peers_2026-11-23.csv (peer terms and BVAL bid/ask), results/oas_deep_dive.csv
-(deep-dive bond, from run_callable.py). Same SOFR curve; a = 0.03 and the sigma calibrated to the deep-dive
-bond's co-terminal swaptions.
+(deep-dive bond, from run_callable.py). Same SOFR curve, a and sigma for every bond:
+a from the 12 VCUB swaptions, sigma from the deep-dive bond's co-terminal swaptions.
 
 Outputs: results/peer_oas.csv, figures/peer_spreads.png.
 
@@ -21,7 +21,7 @@ import pandas as pd
 
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
+from hwoas.model.calibration import calibrate
 from hwoas.model.hull_white import HullWhite
 from hwoas.plotting import COLORS, figure, save
 from hwoas.pricing.bonds import load_deep_dive, load_peers
@@ -29,7 +29,6 @@ from hwoas.pricing.callable_bond import solve_oas, solve_z_spread
 
 ROOT = Path(__file__).resolve().parents[1]
 RES, FIG = ROOT / "results", ROOT / "figures"
-A = 0.03
 END = date(2029, 9, 28)
 SOURCES = {"BVAL bid": "bid", "BVAL mid (HP)": "mid", "BVAL ask": "ask"}
 
@@ -44,9 +43,9 @@ def compute():
     ci = formal_inputs()
     curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
     main, _ = load_deep_dive()
-    cal = calibrate_sigma(curve, A, coterminal_swaptions(main.call_dates, END))
-    hw = HullWhite(curve, A, cal.sigma)
-    print(f"sigma {1e4 * cal.sigma:.2f} bp")
+    cal = calibrate(curve, main.call_dates, END)
+    hw = HullWhite(curve, cal.a, cal.sigma)
+    print(f"a {cal.a:.4f}, sigma {1e4 * cal.sigma:.2f} bp")
 
     dd = pd.read_csv(RES / "oas_deep_dive.csv").set_index("price_source")
     rows = [row(main, "3130BCAL7", src, dd.loc[src, "clean_price"], dd.loc[src, "oas_bp"],

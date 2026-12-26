@@ -26,7 +26,7 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 | V2 | Bootstrap | Sep26 contract: realized SOFR + 96.0650 → stub rate, $P(12/16)$ | 3.98831% (Bloomberg 3.98829%); 0.997458 | $3 \times 10^{-7}$ | Pass | `tests/test_instruments.py` |
 | V2 | Tree, PDE | Non-callable bond price vs closed form | — | TBD | Pending | — |
 | V2 | PDE | One call date with 5 business days' notice vs closed form (per 100) | $1.4 \times 10^{-5}$ | $10^{-4}$ | Pass | `tests/test_pde.py` |
-| V2 | Calibration | Recover known $\sigma$ from synthetic swaption quotes | — | TBD | Pending | — |
+| V2 | Calibration | Recover known $a$ and $\sigma$ from model-generated swaption vols | $a$ to $10^{-6}$, $\sigma$ to $10^{-9}$ relative | $10^{-6}$; $10^{-9}$ | Pass | `tests/test_hull_white.py` |
 | V3 | Bootstrap | Max repricing error of the 25 curve instruments (formal curve) | $1.2 \times 10^{-15}$ | $10^{-12}$ | Pass | `tests/test_bootstrap.py` |
 | V3 | Curve | Minimum forward rate, 0–50Y | 2.52% (near 50Y) | > 0 | Pass | `tests/test_bootstrap.py` |
 | V3 | Curve | Forward jump at the 3Y knot | $< 10^{-12}$ | $< 10^{-10}$ | Pass | `tests/test_bootstrap.py` |
@@ -34,6 +34,7 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 | V3 | Curve | Sensitivity to each quote: analytic $J^{-1}$ vs rebuilding the curve | Central difference: $10^{-7}$ relative; notes' one-sided 1 bp bump: worst 0.5% (50Y), its $O(h)$ error | $10^{-7}$; 1% | Pass | `tests/test_bootstrap.py` |
 | V3 | Curve | Seven OIS quotes up to 1Y held out of the fit | Largest error 0.48 bp (3W); 0.05 bp from 3M on | 0.5 bp; 0.1 bp from 3M | Pass | `tests/test_bootstrap.py` |
 | V3 | Curve | First segment vs the latest SOFR fixing (not an input) | 3.976% vs 3.974% | 1 bp | Pass | `tests/test_bootstrap.py` |
+| V3 | PDE / OAS | Production OAS by a second method (quadrature over the notice dates) vs PDE extrapolated to zero grid size | 22.6886 vs 22.6886 bp | 0.001 bp | Pass | `tests/test_gaussian.py`, `results/quadrature_check.csv` |
 
 ## Validation
 
@@ -41,7 +42,7 @@ Trade date: 2026-11-23. Layers and kinds of evidence are defined in `docs/method
 |---|---|---|---|---|---|---|
 | Benchmarking | Bootstrap | Replication of Bloomberg ICVS curve 490 (same inputs, TR linear), both member sets: max discount-factor difference | Up to 20Y: $7.5 \times 10^{-7}$ (screen rounding $5 \times 10^{-7}$). 25Y–50Y: $3.5 \times 10^{-6}$ (zero rate ≤ 0.006 bp), systematic, cause not found | $10^{-6}$ to 20Y; $4 \times 10^{-6}$ beyond | Pass | `tests/test_bootstrap.py` |
 | Benchmarking | Bootstrap | Replication of SWPM 1Y swap discount factors 0.999782, 0.955066, 0.913033 | 0.999782, 0.955066, 0.913036 | $5 \times 10^{-7}$; $4 \times 10^{-6}$ | Pass | `tests/test_bootstrap.py` |
-| Benchmarking | Bootstrap | Short-end construction: 8 OIS vs SR3 futures at settlement and at the bid, all on FOMC knots | Step on 9/16/2027: 1.5, 13.3 and 0.2 bp; OAS 23.44, 23.70 and 23.45 bp | Reported | Reported | `scripts/compare_short_end.py`, Section 1.2 vi |
+| Benchmarking | Bootstrap | Short-end construction: 8 OIS vs SR3 futures at settlement and at the bid, all on FOMC knots | Step on 9/16/2027: 1.5, 13.3 and 0.2 bp; OAS 22.67, 22.92 and 22.67 bp | Reported | Reported | `scripts/compare_short_end.py`, Section 1.2 vi |
 | Benchmarking | Interpolation | Four spline end-condition variants (0–50Y) | Variant C: no jump at 3Y, forward 2.52% at 50Y; A/B: 1.8/2.3 bp jump, 0.78 bp zero-rate difference at 45.7Y | Reported | Reported | `scripts/compare_interpolation.py` |
 | Benchmarking | Callable bond | PDE vs Monte Carlo + LSM price difference | — | < 2 MC standard errors | Pending | — |
 | Benchmarking | Callable bond, MBS | Model OAS vs Bloomberg OAS on the trade date | — | Reported | Pending | — |

@@ -1,0 +1,10 @@
+model,method,oas_bp
+one factor,"PDE, m = 400 (production)",22.667186
+one factor,"PDE, m = 1600",22.687230
+one factor,"PDE, extrapolated",22.688565
+one factor,"quadrature, n = 401",22.689292
+one factor,"quadrature, n = 801",22.688517
+one factor,"quadrature, n = 1601",22.688552
+two factors,"quadrature, n = 61",22.260962
+two factors,"quadrature, n = 101",22.261229
+two factors,"quadrature, n = 151",22.261411

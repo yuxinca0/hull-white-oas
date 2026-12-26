@@ -10,9 +10,14 @@ import pandas as pd
 VCUB = Path(__file__).resolve().parents[3] / "data" / "raw" / "bloomberg" / "vcub_usd_sofr_atm_normal_2026-11-23.csv"
 
 
-def _years(label: str) -> float:
+def label_months(label: str) -> int:
+    """'9M' -> 9, '2Y' -> 24."""
     n, unit = int(label[:-1]), label[-1]
-    return n / 12.0 if unit == "M" else float(n)
+    return n if unit == "M" else 12 * n
+
+
+def _years(label: str) -> float:
+    return label_months(label) / 12.0
 
 
 def read_vcub():

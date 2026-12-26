@@ -37,7 +37,7 @@ from hwoas.numerics.regression import fit_line
 from hwoas.numerics.roots import brent
 from hwoas.pricing.bonds import SETTLEMENT, CallableBond, semiannual_dates
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas
-from investor_analysis import A, RES, BumpedCurve, setup
+from investor_analysis import RES, BumpedCurve, setup
 
 CLOSEST = "FHLB 5 06/29/29"
 GAP_START, GAP_END = "2026-11-02", "2026-11-20"
@@ -70,16 +70,16 @@ def price_gap():
                          "gap": p["FHLB 5 09/28/29"] - p[CLOSEST]}).reset_index()
 
 
-def clean_price(curve, sigma, bond, oas_bp):
-    return model_dirty_price(HullWhite(curve, A, sigma), bond, oas_bp / 1e4) - bond.accrued(SETTLEMENT)
+def clean_price(curve, a, sigma, bond, oas_bp):
+    return model_dirty_price(HullWhite(curve, a, sigma), bond, oas_bp / 1e4) - bond.accrued(SETTLEMENT)
 
 
 def bond_job(args):
     """OAS, effective duration (+-25 bp at fixed OAS) and moneyness of one bond."""
-    curve, sigma, bond, clean = args
-    hw = HullWhite(curve, A, sigma)
+    curve, a, sigma, bond, clean = args
+    hw = HullWhite(curve, a, sigma)
     oas = solve_oas(hw, bond, clean).oas_bp
-    dn, up = (model_dirty_price(HullWhite(BumpedCurve(curve, bp), A, sigma), bond, oas / 1e4) for bp in (-25, 25))
+    dn, up = (model_dirty_price(HullWhite(BumpedCurve(curve, bp), a, sigma), bond, oas / 1e4) for bp in (-25, 25))
     fwd = coterminal_swaptions(bond.call_dates[:1], bond.coupon_dates[-1])[0].forward_rate(hw)
     return {"moneyness_bp": 1e4 * (bond.coupon - fwd), "oas_bp": oas,
             "effective_duration": (dn - up) / (2 * market_dirty_price(bond, clean) * 25e-4)}
@@ -91,7 +91,7 @@ def line_estimate(table, axis, target, use):
     return b0, b1, b0 + b1 * table.loc[target, axis]
 
 
-def estimates(curve, sigma, case, bonds, table, average_gap):
+def estimates(curve, a, sigma, case, bonds, table, average_gap):
     """Target OAS and clean price from the two lines, the closest comparable and the average price gap."""
     target, names = bonds[0][0], [b.name for b, _ in bonds]
     rows = []
@@ -100,18 +100,18 @@ def estimates(curve, sigma, case, bonds, table, average_gap):
         res = table.loc[names[1:], "oas_bp"] - b0 - b1 * table.loc[names[1:], axis]
         rows.append({"case": case, "method": f"line on {axis}", "slope": b1, "intercept_bp": b0,
                      "max_abs_residual_bp": res.abs().max(), "oas_bp": oas,
-                     "clean_price": clean_price(curve, sigma, target, oas)})
+                     "clean_price": clean_price(curve, a, sigma, target, oas)})
     oas = table.loc[CLOSEST, "oas_bp"]
     rows.append({"case": case, "method": "closest comparable", "oas_bp": oas,
-                 "clean_price": clean_price(curve, sigma, target, oas)})
+                 "clean_price": clean_price(curve, a, sigma, target, oas)})
     if average_gap is not None:
         p = dict((b.name, px["mid"]) for b, px in bonds)[CLOSEST] + average_gap
         rows.append({"case": case, "method": "average price gap", "clean_price": p,
-                     "oas_bp": solve_oas(HullWhite(curve, A, sigma), target, p).oas_bp})
+                     "oas_bp": solve_oas(HullWhite(curve, a, sigma), target, p).oas_bp})
     return rows
 
 
-def leave_one_out(curve, sigma, bonds, table):
+def leave_one_out(curve, a, sigma, bonds, table):
     names = [b.name for b, _ in bonds]
     rows = []
     for axis in AXES:
@@ -120,27 +120,27 @@ def leave_one_out(curve, sigma, bonds, table):
             oas = line_estimate(table, axis, bond.name, rest)[2]
             t = line_estimate(table, axis, names[0], rest)[2]
             rows.append({"axis": axis, "left_out": bond.name, "oas_error_bp": oas - table.loc[bond.name, "oas_bp"],
-                         "price_error": clean_price(curve, sigma, bond, oas) - px["mid"],
+                         "price_error": clean_price(curve, a, sigma, bond, oas) - px["mid"],
                          "half_bid_ask": (px["ask"] - px["bid"]) / 2,
-                         "target_price_without_it": clean_price(curve, sigma, bonds[0][0], t)})
+                         "target_price_without_it": clean_price(curve, a, sigma, bonds[0][0], t)})
     return pd.DataFrame(rows)
 
 
 def challenge(args):
     """What a quoted clean price implies for the target bond."""
-    curve, sigma, bond, quote, base_oas, base_price, fitted_oas, peers = args
+    curve, a, sigma, bond, quote, base_oas, base_price, fitted_oas, peers = args
     s, target = base_oas / 1e4, market_dirty_price(bond, quote)
-    oas = solve_oas(HullWhite(curve, A, sigma), bond, quote).oas_bp
-    rate = brent(lambda bp: model_dirty_price(HullWhite(BumpedCurve(curve, bp), A, sigma), bond, s) - target,
+    oas = solve_oas(HullWhite(curve, a, sigma), bond, quote).oas_bp
+    rate = brent(lambda bp: model_dirty_price(HullWhite(BumpedCurve(curve, bp), a, sigma), bond, s) - target,
                  0.0, 100.0, xtol=1e-6)
-    vol = brent(lambda v: model_dirty_price(HullWhite(curve, A, v), bond, s) - target, sigma, 2 * sigma, xtol=1e-10)
+    vol = brent(lambda v: model_dirty_price(HullWhite(curve, a, v), bond, s) - target, sigma, 2 * sigma, xtol=1e-10)
     return {"quote": quote, "vs_bval_mid": quote - base_price, "implied_oas_bp": oas, "fitted_oas_bp": fitted_oas,
             "peer_oas_min_bp": min(peers), "peer_oas_max_bp": max(peers), "rate_move_bp": rate,
             "sigma_move_bp": 1e4 * (vol - sigma)}
 
 
 def main():
-    curve, sigma, bonds = setup()
+    curve, a, sigma, bonds = setup()
     bonds += load_extended_peers()
     names = [b.name for b, _ in bonds]
     gap = price_gap()
@@ -148,19 +148,19 @@ def main():
     est = []
     with ProcessPoolExecutor() as ex:
         for k in SIGMA_CASES:
-            t = pd.DataFrame(list(ex.map(bond_job, [(curve, k * sigma, b, p["mid"]) for b, p in bonds])), index=names)
-            est += estimates(curve, k * sigma, f"sigma x {k:g}", bonds, t, avg if k == 1 else None)
+            t = pd.DataFrame(list(ex.map(bond_job, [(curve, a, k * sigma, b, p["mid"]) for b, p in bonds])), index=names)
+            est += estimates(curve, a, k * sigma, f"sigma x {k:g}", bonds, t, avg if k == 1 else None)
             if k == 1:
                 base = t
         fitted = est[0]["oas_bp"]
-        ch = list(ex.map(challenge, [(curve, sigma, bonds[0][0], q, base["oas_bp"].iloc[0], bonds[0][1]["mid"], fitted,
+        ch = list(ex.map(challenge, [(curve, a, sigma, bonds[0][0], q, base["oas_bp"].iloc[0], bonds[0][1]["mid"], fitted,
                                       list(base["oas_bp"].iloc[1:])) for q in QUOTES]))
     comp = pd.DataFrame([{"bond": b.name, "role": "comparable" if i else "target", "maturity": b.coupon_dates[-1],
                           "first_call": b.call_dates[0], "bid": p["bid"], "mid": p["mid"], "ask": p["ask"]}
                          for i, (b, p) in enumerate(bonds)]).join(base.reset_index(drop=True))
-    comp["target_price_at_this_oas"] = [clean_price(curve, sigma, bonds[0][0], o) for o in comp["oas_bp"]]
+    comp["target_price_at_this_oas"] = [clean_price(curve, a, sigma, bonds[0][0], o) for o in comp["oas_bp"]]
     for name, df in (("comparables", comp), ("estimates", pd.DataFrame(est)),
-                     ("leave_one_out", leave_one_out(curve, sigma, bonds, base)),
+                     ("leave_one_out", leave_one_out(curve, a, sigma, bonds, base)),
                      ("challenges", pd.DataFrame(ch)), ("price_gap", gap)):
         df.to_csv(RES / f"pricing_{name}.csv", index=False, float_format="%.4f")
 

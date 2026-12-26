@@ -1,6 +1,6 @@
 """Numerical error budget for the OAS of FHLB 5 09/28/29 (data of 2026-11-23).
 
-Question: how much of the OAS (23.44 bp at the BVAL mid) is numerical error, and how does it
+Question: how much of the OAS (22.67 bp at the BVAL mid) is numerical error, and how does it
 compare with the model and market uncertainty?
 
 Stages (each fits in one short run; results are cached in results/):
@@ -36,7 +36,7 @@ import pandas as pd
 
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
+from hwoas.model.calibration import calibrate, calibrate_sigma
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.roots import brent
 from hwoas.plotting import COLORS, figure, save
@@ -46,7 +46,7 @@ from hwoas.pricing.pde import Grid
 
 ROOT = Path(__file__).resolve().parents[1]
 RES, FIG = ROOT / "results", ROOT / "figures"
-A = 0.03
+A_RANGE = (0.03, 0.10)          # convention; above every estimate in results/mean_reversion.csv
 END = date(2029, 9, 28)
 M0, DT0 = 400, 1 / 365          # production grid (hwoas.pricing.pde.Grid defaults)
 GRID_CSV = RES / "oas_grid_convergence.csv"
@@ -59,9 +59,7 @@ def setup():
     ci = formal_inputs()
     curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
     bond, px = load_deep_dive()
-    sws = coterminal_swaptions(bond.call_dates, END)
-    cal = calibrate_sigma(curve, A, sws)
-    return curve, bond, px, sws, cal
+    return curve, bond, px, calibrate(curve, bond.call_dates, END)
 
 
 def grid_for(m: int) -> Grid:
@@ -69,8 +67,8 @@ def grid_for(m: int) -> Grid:
 
 
 def stage_grid(ms):
-    curve, bond, px, _, cal = setup()
-    hw = HullWhite(curve, A, cal.sigma)
+    curve, bond, px, cal = setup()
+    hw = HullWhite(curve, cal.a, cal.sigma)
     target = market_dirty_price(bond, px["hp_mid"])
     s0 = solve_oas(hw, bond, px["hp_mid"]).oas_bp / 1e4      # production OAS, used as the bracket centre
     rows = []
@@ -93,8 +91,8 @@ def stage_grid(ms):
 
 
 def stage_checks():
-    curve, bond, px, _, cal = setup()
-    hw = HullWhite(curve, A, cal.sigma)
+    curve, bond, px, cal = setup()
+    hw = HullWhite(curve, cal.a, cal.sigma)
     target = market_dirty_price(bond, px["hp_mid"])
     s0 = solve_oas(hw, bond, px["hp_mid"]).oas_bp / 1e4
     rows = []
@@ -113,8 +111,8 @@ def stage_checks():
 
 
 def stage_budget():
-    curve, bond, px, sws, cal = setup()
-    hw = HullWhite(curve, A, cal.sigma)
+    curve, bond, px, cal = setup()
+    hw = HullWhite(curve, cal.a, cal.sigma)
     conv = pd.read_csv(GRID_CSV).set_index("m")
     base = solve_oas(hw, bond, px["hp_mid"])
     s0 = base.oas_bp / 1e4
@@ -129,7 +127,7 @@ def stage_budget():
     e_oas_direct = abs(conv.loc[M0, "oas_bp"] - conv.loc[2 * M0, "oas_bp"]) * 4 / 3
     e_root = 1e4 * XTOL          # bp
 
-    def oas_at(sigma, a=A, clean=px["hp_mid"]):
+    def oas_at(sigma, a=cal.a, clean=px["hp_mid"]):
         return solve_oas(HullWhite(curve, a, sigma), bond, clean).oas_bp
 
     bid, ask = oas_at(cal.sigma, clean=px["bid"]), oas_at(cal.sigma, clean=px["ask"])
@@ -140,8 +138,8 @@ def stage_budget():
     tr = tr[tr["check"] == "domain truncation"].set_index("k")["value"]
     e_trunc = abs(tr.loc[9.0] - tr.loc[6.0])
     a_oas = []
-    for a in (0.01, 0.05):
-        c2 = calibrate_sigma(curve, a, sws)
+    for a in A_RANGE:
+        c2 = calibrate_sigma(curve, a, cal.swaptions)
         a_oas.append(oas_at(c2.sigma, a=a))
 
     o0 = base.oas_bp
@@ -156,10 +154,10 @@ def stage_budget():
         ("numerical", "Domain truncation (n_sd 6 -> 9)", e_trunc,
          "OAS at n_sd = 3 / 4.5 / 6 / 7.5 / 9: " + " / ".join(f"{v:.6f}" for v in tr.values) + " bp",
          min(tr.loc[6.0], tr.loc[9.0]), max(tr.loc[6.0], tr.loc[9.0])),
-        ("model", "a = 0.01 to 0.05 (sigma recalibrated)", abs(a_oas[0] - a_oas[1]) / 2,
+        ("model", "a = 0.03 to 0.10 (sigma recalibrated)", abs(a_oas[0] - a_oas[1]) / 2,
          f"OAS {a_oas[0]:.2f} to {a_oas[1]:.2f} bp; half range", min(a_oas), max(a_oas)),
-        ("model", "sigma +- calibration RMSE (1.13 bp)", abs(sig_lo - sig_hi) / 2,
-         f"OAS {sig_lo:.2f} to {sig_hi:.2f} bp; half range", min(sig_lo, sig_hi), max(sig_lo, sig_hi)),
+        ("model", "sigma +- calibration RMSE", abs(sig_lo - sig_hi) / 2,
+         f"RMSE {cal.rmse_bp:.2f} bp; OAS {sig_lo:.2f} to {sig_hi:.2f} bp; half range", min(sig_lo, sig_hi), max(sig_lo, sig_hi)),
         ("market", "BVAL bid/ask price", abs(bid - ask) / 2,
          f"OAS {bid:.2f} (bid) to {ask:.2f} (ask) bp; half range", min(bid, ask), max(bid, ask)),
         ("model", "sigma +- 20% (stress)", abs(s08 - s12) / 2,
@@ -185,7 +183,7 @@ def stage_budget():
             ax.text(v * 1.5, yi, f"{v:.1e}" if v < 1e-3 else f"{v:.2g}" if v < 1 else f"{v:.1f}",
                     va="center", fontsize=9, color=COLORS["note"])
         labels = ["PDE grid error (m = 400, Δt = 1 day)", "Root-finding tolerance (Brent)",
-                  "a from 0.01 to 0.05 (σ recalibrated)", "σ ± calibration RMSE (1.13 bp)",
+                  "a from 0.03 to 0.10 (σ recalibrated)", f"σ ± calibration RMSE ({cal.rmse_bp:.2f} bp)",
                   "BVAL bid/ask (half spread)", "σ ± 20% (stress)"]
         ax.set_yticks(y, labels)
         ax.set_xscale("log")

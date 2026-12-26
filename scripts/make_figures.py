@@ -44,7 +44,7 @@ import pandas as pd
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs, year
 from hwoas.marketdata.vols import read_vcub
-from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
+from hwoas.model.calibration import calibrate
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.linalg import solve_tridiagonal
 from hwoas.plotting import BENCHMARK, COLORS, MODEL, figure, save
@@ -54,7 +54,6 @@ from hwoas.pricing.pde import Event, Grid, cashflow, solve
 
 ROOT = Path(__file__).resolve().parents[1]
 RES, FIG = ROOT / "results", ROOT / "figures"
-A = 0.03
 END = date(2029, 9, 28)
 
 
@@ -277,11 +276,11 @@ def fig_ablation(hw, bond, s):
     return df
 
 
-def fig_oas_sigma(curve, bond, px, sigma):
+def fig_oas_sigma(curve, bond, px, a, sigma):
     ks = np.round(np.arange(0.6, 1.401, 0.1), 2)
     rows = []
     for k in ks:
-        hw = HullWhite(curve, A, k * sigma)
+        hw = HullWhite(curve, a, k * sigma)
         for key in ("bid", "hp_mid", "ask"):
             r = solve_oas(hw, bond, px[key])
             rows.append({"sigma_multiple": k, "sigma_bp": 1e4 * k * sigma, "price": key, "clean": px[key],
@@ -298,7 +297,7 @@ def fig_oas_sigma(curve, bond, px, sigma):
         ax.annotate(f"calibrated σ = {1e4 * sigma:.1f} bp\nOAS = {base:.1f} bp", xy=(1e4 * sigma, base),
                     xytext=(1e4 * sigma + 8, base + 10), fontsize=8.5, color=COLORS["red"],
                     arrowprops=dict(arrowstyle="->", color=COLORS["red"], lw=0.9))
-        ax.set(xlabel="Hull-White σ (bp), a = 0.03 fixed", ylabel="OAS (bp)")
+        ax.set(xlabel=f"Hull-White σ (bp), a = {a:.3f} fixed", ylabel="OAS (bp)")
         ax.legend(fontsize=8, loc="upper right")
         save(fig, FIG / "oas_vs_sigma.png")
     return df
@@ -337,8 +336,8 @@ def fig_takeaways():
     bud = pd.read_csv(RES / "oas_error_budget.csv").dropna(subset=["oas_low_bp"])
     keep = {"sigma +- 20% (stress)": "σ ± 20% (stress)",
             "BVAL bid/ask price": "BVAL bid / ask",
-            "sigma +- calibration RMSE (1.13 bp)": "σ ± calibration RMSE",
-            "a = 0.01 to 0.05 (sigma recalibrated)": "a = 0.01 to 0.05",
+            "sigma +- calibration RMSE": "σ ± calibration RMSE",
+            "a = 0.03 to 0.10 (sigma recalibrated)": "a = 0.03 to 0.10",
             "PDE discretization (direct, Richardson)": "PDE grid error"}
     bud = bud[bud["source"].isin(keep)].copy()
     bud["width"] = bud["oas_high_bp"] - bud["oas_low_bp"]
@@ -451,11 +450,11 @@ def main():
     ci = formal_inputs()
     curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
     bond, px = load_deep_dive()
-    sws = coterminal_swaptions(bond.call_dates, END)
-    cal = calibrate_sigma(curve, A, sws)
-    hw = HullWhite(curve, A, cal.sigma)
+    cal = calibrate(curve, bond.call_dates, END)
+    sws = cal.swaptions
+    hw = HullWhite(curve, cal.a, cal.sigma)
     s = solve_oas(hw, bond, px["hp_mid"]).oas_bp / 1e4
-    print(f"sigma {1e4 * cal.sigma:.2f} bp, OAS {1e4 * s:.2f} bp")
+    print(f"a {cal.a:.4f}, sigma {1e4 * cal.sigma:.2f} bp, OAS {1e4 * s:.2f} bp")
     which = set(sys.argv[1:]) or {"vcub", "surface", "ablation", "oas", "takeaways", "spread", "order"}
     if which <= {"takeaways", "spread", "order"}:
         if "order" in which:
@@ -480,7 +479,7 @@ def main():
     if "order" in which:
         fig_convergence_order()
     if "oas" in which:
-        print(fig_oas_sigma(curve, bond, px, cal.sigma).pivot(index="sigma_bp", columns="price", values="oas_bp").round(2))
+        print(fig_oas_sigma(curve, bond, px, cal.a, cal.sigma).pivot(index="sigma_bp", columns="price", values="oas_bp").round(2))
 
 
 if __name__ == "__main__":

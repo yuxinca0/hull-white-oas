@@ -1,45 +1,45 @@
 case,price,bond,oas_bp
-base,bid,FHLB 5 09/28/29,29.8081
-base,bid,FHLB 4.5 08/27/29,43.3656
-base,bid,FHLB 5.22 08/29/29,33.4443
-base,bid,FHLB 5 06/29/29,35.9407
-base,mid,FHLB 5 09/28/29,23.4445
-base,mid,FHLB 4.5 08/27/29,37.7574
-base,mid,FHLB 5.22 08/29/29,28.3338
-base,mid,FHLB 5 06/29/29,30.4651
-base,ask,FHLB 5 09/28/29,16.9520
-base,ask,FHLB 4.5 08/27/29,32.0740
-base,ask,FHLB 5.22 08/29/29,23.1377
-base,ask,FHLB 5 06/29/29,24.9012
-sigma x 0.8,mid,FHLB 5 09/28/29,35.0361
-sigma x 0.8,mid,FHLB 4.5 08/27/29,46.7779
-sigma x 0.8,mid,FHLB 5.22 08/29/29,39.9483
-sigma x 0.8,mid,FHLB 5 06/29/29,40.9103
-sigma x 1.2,mid,FHLB 5 09/28/29,11.6584
-sigma x 1.2,mid,FHLB 4.5 08/27/29,27.9167
-sigma x 1.2,mid,FHLB 5.22 08/29/29,16.6489
-sigma x 1.2,mid,FHLB 5 06/29/29,19.8247
-threshold 0.25,bid,FHLB 5 09/28/29,32.8602
-threshold 0.25,bid,FHLB 4.5 08/27/29,45.7262
-threshold 0.25,bid,FHLB 5.22 08/29/29,36.7910
-threshold 0.25,bid,FHLB 5 06/29/29,39.1534
-threshold 0.25,mid,FHLB 5 09/28/29,26.5655
-threshold 0.25,mid,FHLB 4.5 08/27/29,40.2091
-threshold 0.25,mid,FHLB 5.22 08/29/29,31.7355
-threshold 0.25,mid,FHLB 5 06/29/29,33.7602
-threshold 0.25,ask,FHLB 5 09/28/29,20.1569
-threshold 0.25,ask,FHLB 4.5 08/27/29,34.6124
-threshold 0.25,ask,FHLB 5.22 08/29/29,26.5966
-threshold 0.25,ask,FHLB 5 06/29/29,28.2593
-threshold 0.5,bid,FHLB 5 09/28/29,37.4652
-threshold 0.5,bid,FHLB 4.5 08/27/29,49.0915
-threshold 0.5,bid,FHLB 5.22 08/29/29,41.8695
-threshold 0.5,bid,FHLB 5 06/29/29,45.7290
-threshold 0.5,mid,FHLB 5 09/28/29,31.3143
-threshold 0.5,mid,FHLB 4.5 08/27/29,43.7068
-threshold 0.5,mid,FHLB 5.22 08/29/29,36.9220
-threshold 0.5,mid,FHLB 5 06/29/29,40.6380
-threshold 0.5,ask,FHLB 5 09/28/29,25.0495
-threshold 0.5,ask,FHLB 4.5 08/27/29,38.2608
-threshold 0.5,ask,FHLB 5.22 08/29/29,31.8794
-threshold 0.5,ask,FHLB 5 06/29/29,35.4781
+base,bid,FHLB 5 09/28/29,29.0508
+base,bid,FHLB 4.5 08/27/29,42.7374
+base,bid,FHLB 5.22 08/29/29,32.5615
+base,bid,FHLB 5 06/29/29,35.0068
+base,mid,FHLB 5 09/28/29,22.6672
+base,mid,FHLB 4.5 08/27/29,37.1040
+base,mid,FHLB 5.22 08/29/29,27.4384
+base,mid,FHLB 5 06/29/29,29.5131
+base,ask,FHLB 5 09/28/29,16.1556
+base,ask,FHLB 4.5 08/27/29,31.3948
+base,ask,FHLB 5.22 08/29/29,22.2307
+base,ask,FHLB 5 06/29/29,23.9319
+sigma x 0.8,mid,FHLB 5 09/28/29,34.4318
+sigma x 0.8,mid,FHLB 4.5 08/27/29,46.3281
+sigma x 0.8,mid,FHLB 5.22 08/29/29,39.2351
+sigma x 0.8,mid,FHLB 5 06/29/29,40.1689
+sigma x 1.2,mid,FHLB 5 09/28/29,10.7097
+sigma x 1.2,mid,FHLB 4.5 08/27/29,27.0544
+sigma x 1.2,mid,FHLB 5.22 08/29/29,15.5720
+sigma x 1.2,mid,FHLB 5 06/29/29,18.6639
+threshold 0.25,bid,FHLB 5 09/28/29,32.0327
+threshold 0.25,bid,FHLB 4.5 08/27/29,45.0498
+threshold 0.25,bid,FHLB 5.22 08/29/29,35.8475
+threshold 0.25,bid,FHLB 5 06/29/29,38.1455
+threshold 0.25,mid,FHLB 5 09/28/29,25.7283
+threshold 0.25,mid,FHLB 4.5 08/27/29,39.4965
+threshold 0.25,mid,FHLB 5.22 08/29/29,30.7726
+threshold 0.25,mid,FHLB 5 06/29/29,32.7233
+threshold 0.25,ask,FHLB 5 09/28/29,19.2859
+threshold 0.25,ask,FHLB 4.5 08/27/29,33.8779
+threshold 0.25,ask,FHLB 5.22 08/29/29,25.6277
+threshold 0.25,ask,FHLB 5 06/29/29,27.2178
+threshold 0.5,bid,FHLB 5 09/28/29,36.9586
+threshold 0.5,bid,FHLB 4.5 08/27/29,48.6315
+threshold 0.5,bid,FHLB 5.22 08/29/29,41.2229
+threshold 0.5,bid,FHLB 5 06/29/29,44.8179
+threshold 0.5,mid,FHLB 5 09/28/29,30.7959
+threshold 0.5,mid,FHLB 4.5 08/27/29,43.2309
+threshold 0.5,mid,FHLB 5.22 08/29/29,36.2911
+threshold 0.5,mid,FHLB 5 06/29/29,39.7012
+threshold 0.5,ask,FHLB 5 09/28/29,24.4985
+threshold 0.5,ask,FHLB 4.5 08/27/29,37.7659
+threshold 0.5,ask,FHLB 5.22 08/29/29,31.2365
+threshold 0.5,ask,FHLB 5 06/29/29,34.5090

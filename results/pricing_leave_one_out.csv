@@ -1,11 +1,11 @@
 axis,left_out,oas_error_bp,price_error,half_bid_ask,target_price_without_it
-moneyness_bp,FHLB 4.5 08/27/29,-0.8669,0.0167,0.1090,99.2560
-moneyness_bp,FHLB 5.22 08/29/29,-0.0447,0.0007,0.0800,99.2538
-moneyness_bp,FHLB 5 06/29/29,0.7680,-0.0123,0.0885,99.2487
-moneyness_bp,FHLB 4 03/23/29,1.5437,-0.0290,0.1180,99.2544
-moneyness_bp,FHLB 4.223 05/07/29,-0.7510,0.0140,0.1145,99.2542
-effective_duration,FHLB 4.5 08/27/29,5.9610,-0.1159,0.1090,99.2156
-effective_duration,FHLB 5.22 08/29/29,0.9170,-0.0143,0.0800,99.2174
-effective_duration,FHLB 5 06/29/29,0.0507,-0.0008,0.0885,99.2231
-effective_duration,FHLB 4 03/23/29,-3.9510,0.0738,0.1180,99.2305
-effective_duration,FHLB 4.223 05/07/29,-1.9128,0.0356,0.1145,99.2270
+moneyness_bp,FHLB 4.5 08/27/29,-1.0116,0.0194,0.1090,99.2585
+moneyness_bp,FHLB 5.22 08/29/29,-0.1014,0.0016,0.0800,99.2563
+moneyness_bp,FHLB 5 06/29/29,0.8900,-0.0142,0.0885,99.2501
+moneyness_bp,FHLB 4 03/23/29,1.5654,-0.0292,0.1180,99.2564
+moneyness_bp,FHLB 4.223 05/07/29,-0.6738,0.0125,0.1145,99.2562
+effective_duration,FHLB 4.5 08/27/29,6.0778,-0.1177,0.1090,99.2166
+effective_duration,FHLB 5.22 08/29/29,0.8900,-0.0138,0.0800,99.2187
+effective_duration,FHLB 5 06/29/29,0.1572,-0.0025,0.0885,99.2235
+effective_duration,FHLB 4 03/23/29,-4.0520,0.0752,0.1180,99.2318
+effective_duration,FHLB 4.223 05/07/29,-1.9257,0.0356,0.1145,99.2281

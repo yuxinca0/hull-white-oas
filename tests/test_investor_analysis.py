@@ -25,8 +25,8 @@ def market():
 def test_call_threshold_moves_price_from_optimal_call_to_bullet(market):
     """Price rises with the threshold; a threshold that is never reached gives the bond without the call
     (production grid; cell averaging on the notice dates leaves a second-order difference of 5e-5)."""
-    curve, sigma, bonds = market
-    b, hw = bonds[0][0], HullWhite(curve, ia.A, sigma)
+    curve, a, sigma, bonds = market
+    b, hw = bonds[0][0], HullWhite(curve, a, sigma)
     p = [model_dirty_price(hw, replace(b, call_threshold=th), 0.0, True) for th in (0.0, 0.25, 0.5, 1e6)]
     assert p[0] < p[1] < p[2] < p[3]
     assert p[3] == pytest.approx(model_dirty_price(hw, b, 0.0, False), abs=1e-4)
