@@ -21,8 +21,7 @@ Scheme variants in figure 3 (same grids, Delta t halved with Delta x):
 - exact f   = exact step average of f(0,t) (on) vs f(0,t) at the step midpoint (off);
 - the four Crank-Nicolson combinations; "both" is the production solver (hwoas.pricing.pde.solve);
 - implicit Euler (theta = 1) with both fixes, a first-order reference.
-The variants are re-implemented here (pde_variant) only to switch these features; the
-production solver is unchanged.
+All variants run the production solver; the features are switched in `Grid`.
 """
 
 from __future__ import annotations
@@ -35,88 +34,10 @@ import pandas as pd
 from hwoas.curve.sofr_curve import year
 from hwoas.marketdata.vols import read_vcub
 from hwoas.model.hull_white import HullWhite
-from hwoas.numerics.linalg import solve_tridiagonal
 from hwoas.plotting import COLORS, MODEL, figure, save
 from hwoas.pricing.callable_bond import bond_events, solve_oas
 from hwoas.pricing.pde import Event, Grid, cashflow, solve
 from hwoas.study import FIG, RES, load_study
-
-
-def pde_variant(model, events, spread=0.0, grid=Grid(), exact_f=True, record=None, theta=0.5):
-    """Same scheme as hwoas.pricing.pde.solve, with switchable features.
-
-    record(kind, t, x, V, event): called with kind="step" after every time step and
-    kind="call" with the continuation value just before each kink event is applied.
-    theta = 0.5 is Crank-Nicolson; theta = 1 is implicit Euler (then Rannacher steps change nothing).
-    """
-    events = sorted(events, key=lambda e: e.t)
-    T_end = events[-1].t
-    a, sig2 = model.a, model.sigma ** 2
-    L = grid.n_sd * np.sqrt(model.y(T_end))
-    x = np.linspace(-L, L, grid.m + 1)
-    dx = x[1] - x[0]
-    xi = x[1:-1]
-
-    def step(V, t_hi, t_lo, theta):
-        dt = t_hi - t_lo
-        tm = 0.5 * (t_hi + t_lo)
-        mu = model.y(tm) - a * xi
-        if exact_f:
-            f = float(np.log(model.P0(t_lo) / model.P0(t_hi))) / dt
-        else:
-            f = float(model.f0(tm))
-        r = xi + f + spread
-        lo = sig2 / (2 * dx * dx) - mu / (2 * dx)
-        di = -sig2 / (dx * dx) - r
-        up = sig2 / (2 * dx * dx) + mu / (2 * dx)
-        d_eff, u_eff, l_eff = di.copy(), up.copy(), lo.copy()
-        d_eff[0] += 2 * lo[0]
-        u_eff[0] -= lo[0]
-        d_eff[-1] += 2 * up[-1]
-        l_eff[-1] -= up[-1]
-        Vi = V[1:-1]
-        LV = d_eff * Vi
-        LV[1:] += l_eff[1:] * Vi[:-1]
-        LV[:-1] += u_eff[:-1] * Vi[1:]
-        rhs = Vi + (1 - theta) * dt * LV
-        new = solve_tridiagonal(-theta * dt * l_eff[1:], 1 - theta * dt * d_eff, -theta * dt * u_eff[:-1], rhs)
-        out = np.empty_like(V)
-        out[1:-1] = new
-        out[0] = 2 * new[0] - new[1]
-        out[-1] = 2 * new[-1] - new[-2]
-        return out
-
-    V = np.zeros_like(x)
-    t_hi, idx, kink_pending = T_end, len(events) - 1, False
-    while True:
-        while idx >= 0 and abs(events[idx].t - t_hi) < 1e-12:
-            ev = events[idx]
-            if ev.kink and record:
-                record("call", t_hi, x, V.copy(), ev)
-            if ev.kink and grid.smooth:
-                off = (np.arange(grid.n_sub) + 0.5) / grid.n_sub - 0.5
-                xs = (x[:, None] + off[None, :] * dx).ravel()
-                V = ev.apply(np.interp(xs, x, V), xs).reshape(len(x), grid.n_sub).mean(axis=1)
-            else:
-                V = ev.apply(V, x)
-            kink_pending |= ev.kink or idx == len(events) - 1
-            idx -= 1
-        if t_hi <= 0:
-            break
-        t_next = events[idx].t if idx >= 0 and events[idx].t > 0 else 0.0
-        n = max(1, int(np.ceil((t_hi - t_next) / grid.dt_max - 1e-9)))
-        nodes = np.linspace(t_hi, t_next, n + 1)
-        for k in range(n):
-            if kink_pending and grid.rannacher:
-                mid = 0.5 * (nodes[k] + nodes[k + 1])
-                V = step(step(V, nodes[k], mid, 1.0), mid, nodes[k + 1], 1.0)
-                kink_pending = False
-            else:
-                V = step(V, nodes[k], nodes[k + 1], theta)
-            if record:
-                record("step", nodes[k + 1], x, V, None)
-        t_hi = t_next
-    return float(V[grid.m // 2])
 
 
 def fig_vcub(sws):
@@ -152,17 +73,17 @@ def fig_vcub(sws):
 def fig_value_surface(hw, bond, s):
     snaps, calls = [], []
 
-    def rec(kind, t, x, V, ev):
-        if kind == "step" and (not snaps or snaps[-1][0] - t >= 7 / 365):
-            snaps.append((t, V.copy()))
-        if kind == "call":
+    def observe(t, x, V, event):
+        if event is None and (not snaps or snaps[-1][0] - t >= 7 / 365):
+            snaps.append((t, V))
+        if event is not None and event.called:
             # the issuer calls where continuation > value of the called bond, i.e. x below x*
-            d = V - ev.called(x)
+            d = V - event.called(x)
             k = np.where((d[:-1] > 0) & (d[1:] <= 0))[0]
             xs = float(x[k[0]] - d[k[0]] * (x[k[0] + 1] - x[k[0]]) / (d[k[0] + 1] - d[k[0]])) if len(k) else np.nan
             calls.append((t, xs))
 
-    pde_variant(hw, bond_events(hw, bond, s), s, Grid(), True, rec)
+    solve(hw, bond_events(hw, bond, s), s, observe=observe)
     x = np.linspace(-Grid().n_sd * np.sqrt(hw.y(snaps[0][0])), Grid().n_sd * np.sqrt(hw.y(snaps[0][0])), Grid().m + 1)
     snaps = snaps[::-1]
     t = np.array([a for a, _ in snaps])
@@ -217,11 +138,8 @@ def fig_ablation(hw, bond, s):
     rows = []
     for m, dt in [(50, 1 / 12), (100, 1 / 24), (200, 1 / 48), (400, 1 / 96), (800, 1 / 192), (1600, 1 / 384)]:
         for name, sm, ef, th in variants:
-            g = Grid(m=m, dt_max=dt, rannacher=sm, smooth=sm)
-            if sm and ef and th == 0.5:
-                ve, vc = solve(hw, ev_euro, grid=g), solve(hw, ev_call, s, g)
-            else:
-                ve, vc = pde_variant(hw, ev_euro, 0.0, g, ef, theta=th), pde_variant(hw, ev_call, s, g, ef, theta=th)
+            g = Grid(m=m, dt_max=dt, rannacher=sm, smooth=sm, theta=th, exact_forward=ef)
+            ve, vc = solve(hw, ev_euro, grid=g), solve(hw, ev_call, s, g)
             rows.append({"variant": name, "smoothing": sm, "exact_f": ef, "theta": th, "m": m,
                          "dt_days": 365 * dt, "euro_error": ve - exact, "callable_pv": vc})
     df = pd.DataFrame(rows)

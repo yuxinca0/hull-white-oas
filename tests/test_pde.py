@@ -168,6 +168,27 @@ def test_second_order_convergence(hw, bond):
 
 
 @pytest.mark.bloomberg
+def test_implicit_euler_is_first_order(hw):
+    """theta = 1 on a zero-coupon bond: the error halves with dt; Crank-Nicolson is far more accurate."""
+    T = year(date(2029, 9, 28))
+    grids = [Grid(m=200, dt_max=1 / 12, theta=1.0), Grid(m=200, dt_max=1 / 24, theta=1.0), Grid(m=200, dt_max=1 / 24)]
+    euler, euler_half, cn = (abs(solve(hw, [cashflow(T, 100.0)], grid=g) - 100 * float(hw.P0(T))) for g in grids)
+    assert euler / euler_half == pytest.approx(2.0, abs=0.1)
+    assert cn < euler_half / 50
+
+
+@pytest.mark.bloomberg
+def test_observer_sees_every_step_and_event(hw, bond):
+    """Backward in time; the last observed value at x = 0 is the price; observing does not change it."""
+    g, events, seen = Grid(m=100, dt_max=1 / 12), bond_events(hw, bond[0], 0.0), []
+    price = solve(hw, events, grid=g, observe=lambda t, x, V, event: seen.append((t, V[50], event)))
+    times = [t for t, _, _ in seen]
+    assert times == sorted(times, reverse=True) and times[-1] == 0.0
+    assert [e for _, _, e in seen if e] == sorted(events, key=lambda e: e.t)[::-1]
+    assert seen[-1][1] == price == solve(hw, events, grid=g)
+
+
+@pytest.mark.bloomberg
 def test_callable_le_bullet_and_bermudan_ge_european(hw, bond):
     b, _ = bond
     callable_ = model_dirty_price(hw, b, 0.0, True)

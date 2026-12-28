@@ -4,6 +4,9 @@ PDE (value V(t, x), backward in time):
     V_t + (y(t) - a x) V_x + 1/2 sigma^2 V_xx - (x + f(0,t) + s) V = 0,
 s = option-adjusted spread added to the short rate (0 for pure model prices).
 
+Structure: `_ThetaScheme` moves V over one time step, `_apply_event` applies one event, `solve` runs
+backward through the events and chooses the steps in between.
+
 Discretization:
 - Uniform x grid on [-L, L], L = n_sd * sqrt(y(T)) (the std. dev. of x at the last date);
   central differences; at both edges V_xx = 0 (V linear), substituted into the first and
@@ -23,8 +26,9 @@ Discretization:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
+from itertools import pairwise
 
 import numpy as np
 
@@ -69,99 +73,118 @@ def issuer_call_notice(t_notice: float, t_call: float, redemption: float, model,
     return Event(t_notice, lambda V, x: _call_rule(V, called(x), threshold), kink=True, called=called)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Grid:
-    m: int = 400          # number of x intervals (even, so x = 0 is a node)
+    """Grid and scheme. The defaults are the production settings; the checks switch single features off."""
+    m: int = 400                  # number of x intervals (even, so x = 0 is a node)
     dt_max: float = 1 / 365
     n_sd: float = 6.0
     rannacher: bool = True
-    smooth: bool = True   # cell-average payoffs with a kink
-    n_sub: int = 16       # sub-points per cell for the averaging
+    smooth: bool = True           # cell-average payoffs with a kink
+    n_sub: int = 16               # sub-points per cell for the averaging
+    theta: float = 0.5            # 1/2: Crank-Nicolson, 1: implicit Euler
+    exact_forward: bool = True    # f(0,t) as its average over the step; False: its value at the midpoint
+
+
+@dataclass(frozen=True)
+class _ThetaScheme:
+    """One step backward in time: (I - theta dt A) V(t_lo) = (I + (1 - theta) dt A) V(t_hi), A tridiagonal."""
+    model: object
+    x: np.ndarray
+    spread: float
+    exact_forward: bool
+    edges: Callable[[float, np.ndarray], np.ndarray] | None
+
+    def coefficients(self, t_hi: float, t_lo: float):
+        """Sub-diagonal, diagonal and super-diagonal of A at the interior nodes."""
+        model, xi, dx = self.model, self.x[1:-1], self.x[1] - self.x[0]
+        mid = 0.5 * (t_hi + t_lo)
+        if self.exact_forward:
+            # int f(0,u) du = ln P(0,t_lo) - ln P(0,t_hi), exact even across the FOMC jumps of f
+            f = float(np.log(model.P0(t_lo) / model.P0(t_hi))) / (t_hi - t_lo)
+        else:
+            f = float(model.f0(mid))
+        drift = model.y(mid) - model.a * xi
+        var = model.sigma ** 2
+        lower = var / (2 * dx * dx) - drift / (2 * dx)
+        diag = -var / (dx * dx) - (xi + f + self.spread)
+        upper = var / (2 * dx * dx) + drift / (2 * dx)
+        return lower, diag, upper
+
+    def step(self, V: np.ndarray, t_hi: float, t_lo: float, theta: float) -> np.ndarray:
+        dt = t_hi - t_lo
+        lower, diag, upper = self.coefficients(t_hi, t_lo)
+        lo_edge, up_edge = lower[0], upper[-1]
+        if self.edges is None:
+            # V linear at the edges: V_0 = 2 V_1 - V_2 and V_m = 2 V_{m-1} - V_{m-2} go into the first and last rows
+            diag[0] += 2 * lo_edge
+            upper[0] -= lo_edge
+            diag[-1] += 2 * up_edge
+            lower[-1] -= up_edge
+        inner = V[1:-1]
+        AV = diag * inner
+        AV[1:] += lower[1:] * inner[:-1]
+        AV[:-1] += upper[:-1] * inner[1:]
+        rhs = inner + (1 - theta) * dt * AV
+        if self.edges is not None:
+            ends = self.edges(t_lo, self.x[[0, -1]])
+            rhs[0] += dt * lo_edge * ((1 - theta) * V[0] + theta * ends[0])
+            rhs[-1] += dt * up_edge * ((1 - theta) * V[-1] + theta * ends[1])
+        new = solve_tridiagonal(-theta * dt * lower[1:], 1 - theta * dt * diag, -theta * dt * upper[:-1], rhs)
+        if self.edges is None:
+            ends = 2 * new[0] - new[1], 2 * new[-1] - new[-2]
+        return np.r_[ends[0], new, ends[1]]
+
+
+def _apply_event(event: Event, V: np.ndarray, x: np.ndarray, grid: Grid) -> np.ndarray:
+    """V just before the event. A payoff with a kink is applied at sub-points of each cell [x_j - dx/2, x_j + dx/2]
+    (V linear between nodes) and averaged (Pooley, Vetzal and Forsyth, 2003)."""
+    if not (event.kink and grid.smooth):
+        return event.apply(V, x)
+    offsets = ((np.arange(grid.n_sub) + 0.5) / grid.n_sub - 0.5) * (x[1] - x[0])
+    points = (x[:, None] + offsets).ravel()
+    return event.apply(np.interp(points, x, V), points).reshape(len(x), grid.n_sub).mean(axis=1)
+
+
+def _step_times(t_hi: float, t_lo: float, dt_max: float) -> np.ndarray:
+    """Equal steps of at most dt_max from t_hi down to t_lo, both ends included."""
+    n = max(1, int(np.ceil((t_hi - t_lo) / dt_max - 1e-9)))
+    return np.linspace(t_hi, t_lo, n + 1)
 
 
 def solve(model, events: list[Event], spread: float = 0.0, grid: Grid = Grid(),
-          edges: Callable[[float, np.ndarray], np.ndarray] | None = None) -> float:
+          edges: Callable[[float, np.ndarray], np.ndarray] | None = None,
+          observe: Callable[[float, np.ndarray, np.ndarray, Event | None], None] | None = None) -> float:
     """Value at t = 0, x = 0 of the claim defined by `events` (zero after the last event).
-    `edges(t, x)`, if given: values V(t+) at the two edges x = [-L, L], before any event at t is applied."""
+    `edges(t, x)`, if given: values V(t+) at the two edges x = [-L, L], before any event at t is applied.
+    `observe(t, x, V, event)`, if given: called before each event, and with event None after each time step."""
     if grid.m % 2:
         raise ValueError("m must be even so that x = 0 is a grid node")
-    events = sorted(events, key=lambda e: e.t)
-    T_end = events[-1].t
-    a, sig2 = model.a, model.sigma ** 2
-    L = grid.n_sd * np.sqrt(model.y(T_end))
+    pending = sorted(events, key=lambda e: e.t)
+    t = pending[-1].t
+    L = grid.n_sd * np.sqrt(model.y(t))
     x = np.linspace(-L, L, grid.m + 1)
-    dx = x[1] - x[0]
-    xi = x[1:-1]
-
-    def step(V, t_hi, t_lo, theta):
-        dt = t_hi - t_lo
-        tm = 0.5 * (t_hi + t_lo)
-        mu = model.y(tm) - a * xi
-        # average of f(0,t) over the step, exact even across the FOMC jumps of f:
-        # int f(0,u) du = ln P(0,t_lo) - ln P(0,t_hi)
-        f_avg = float(np.log(model.P0(t_lo) / model.P0(t_hi))) / dt
-        r = xi + f_avg + spread
-        lo = sig2 / (2 * dx * dx) - mu / (2 * dx)
-        di = -sig2 / (dx * dx) - r
-        up = sig2 / (2 * dx * dx) + mu / (2 * dx)
-        d_eff, u_eff, l_eff = di.copy(), up.copy(), lo.copy()
-        if edges is None:
-            # boundary rows with V_0 = 2V_1 - V_2 and V_m = 2V_{m-1} - V_{m-2}
-            d_eff[0] += 2 * lo[0]
-            u_eff[0] -= lo[0]
-            d_eff[-1] += 2 * up[-1]
-            l_eff[-1] -= up[-1]
-        Vi = V[1:-1]
-        LV = d_eff * Vi
-        LV[1:] += l_eff[1:] * Vi[:-1]
-        LV[:-1] += u_eff[:-1] * Vi[1:]
-        rhs = Vi + (1 - theta) * dt * LV
-        if edges is not None:
-            e = edges(t_lo, x[[0, -1]])
-            rhs[0] += dt * lo[0] * ((1 - theta) * V[0] + theta * e[0])
-            rhs[-1] += dt * up[-1] * ((1 - theta) * V[-1] + theta * e[1])
-        new = solve_tridiagonal(-theta * dt * l_eff[1:], 1 - theta * dt * d_eff, -theta * dt * u_eff[:-1], rhs)
-        out = np.empty_like(V)
-        out[1:-1] = new
-        if edges is None:
-            out[0] = 2 * new[0] - new[1]
-            out[-1] = 2 * new[-1] - new[-2]
-        else:
-            out[[0, -1]] = e
-        return out
+    scheme = _ThetaScheme(model, x, spread, grid.exact_forward, edges)
 
     V = np.zeros_like(x)
-    t_hi = T_end
-    idx = len(events) - 1
-    kink_pending = False
+    damp = True                                           # next step is a Rannacher step: terminal payment or a kink
     while True:
-        # apply every event at t_hi
-        while idx >= 0 and abs(events[idx].t - t_hi) < 1e-12:
-            ev = events[idx]
-            if ev.kink and grid.smooth:
-                # cell averaging: apply the payoff at sub-points of [x_j - dx/2, x_j + dx/2]
-                # (V linear between nodes) and average, so the kink's position inside a cell
-                # does not spoil second-order convergence (Pooley, Vetzal and Forsyth, 2003)
-                off = (np.arange(grid.n_sub) + 0.5) / grid.n_sub - 0.5
-                xs = (x[:, None] + off[None, :] * dx).ravel()
-                Vs = np.interp(xs, x, V)
-                V = ev.apply(Vs, xs).reshape(len(x), grid.n_sub).mean(axis=1)
+        while pending and pending[-1].t > t - 1e-12:      # every event at t
+            event = pending.pop()
+            if observe:
+                observe(t, x, V, event)
+            V = _apply_event(event, V, x, grid)
+            damp |= event.kink
+        if t <= 0:
+            return float(V[grid.m // 2])
+        t_next = max(pending[-1].t, 0.0) if pending else 0.0
+        for t_hi, t_lo in pairwise(_step_times(t, t_next, grid.dt_max)):
+            if damp and grid.rannacher:
+                mid = 0.5 * (t_hi + t_lo)
+                V = scheme.step(scheme.step(V, t_hi, mid, 1.0), mid, t_lo, 1.0)
+                damp = False
             else:
-                V = ev.apply(V, x)
-            kink_pending |= events[idx].kink or idx == len(events) - 1
-            idx -= 1
-        if t_hi <= 0:
-            break
-        t_next = events[idx].t if idx >= 0 and events[idx].t > 0 else 0.0
-        n = max(1, int(np.ceil((t_hi - t_next) / grid.dt_max - 1e-9)))
-        nodes = np.linspace(t_hi, t_next, n + 1)
-        for k in range(n):
-            if kink_pending and grid.rannacher:
-                mid = 0.5 * (nodes[k] + nodes[k + 1])
-                V = step(V, nodes[k], mid, 1.0)
-                V = step(V, mid, nodes[k + 1], 1.0)
-                kink_pending = False
-            else:
-                V = step(V, nodes[k], nodes[k + 1], 0.5)
-        t_hi = t_next
-    return float(V[grid.m // 2])
+                V = scheme.step(V, t_hi, t_lo, grid.theta)
+            if observe:
+                observe(t_lo, x, V, None)
+        t = t_next

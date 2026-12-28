@@ -696,6 +696,8 @@ $$
 
 - `pde.solve(model, events, spread, grid)`; the bond is described by `callable_bond.bond_events`.
 - `edges` replaces $V_{xx} = 0$ by given edge values. Only the checks use it.
+- `Grid` also switches single features off for the convergence study: `theta`, `exact_forward`, `smooth`, `rannacher`. The defaults are the production settings.
+- `observe` is called before each event and after each time step. The value surface and the call boundary are read from it.
 
 #### v. Rationale
 
@@ -774,6 +776,8 @@ The two parts of the smoothing, switched separately with the exact average of $f
 | **V2:** European option on the coupon bond, call and put, vs Jamshidian | To $10^{-4}$ per 100 | `test_european_coupon_bond_option_matches_jamshidian` |
 | **V2:** one call date vs bond minus option | To $10^{-4}$ per 100 | `test_one_call_date_equals_bullet_minus_call_option` |
 | Observed order of convergence | Above 1.7 | `test_second_order_convergence` |
+| Implicit Euler ($\theta = 1$) is first order on a zero-coupon bond | Error ratio 2.0 ± 0.1 | `test_implicit_euler_is_first_order` |
+| The observer sees every step and event and does not change the price | Exact | `test_observer_sees_every_step_and_event` |
 | **V3:** production OAS vs quadrature | To 0.001 bp after extrapolation | `test_quadrature_matches_pde` |
 | Exact edge values at 1.5 standard deviations give the discounted cash flows | To $10^{-5}$ per 100 | `test_closed_form_edges_price_the_bullet` |
 | Closed-form edges vs $V_{xx} = 0$ at 6 standard deviations | To $10^{-9}$ per 100 | `test_edge_condition_does_not_matter_at_six_standard_deviations` |
@@ -1594,6 +1598,7 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-28 | III PDE | `pde.solve` split into one time step (`_ThetaScheme`), one event (`_apply_event`) and the backward loop. New options `Grid.theta` and `Grid.exact_forward` and the argument `observe` replace the second copy of the solver in `scripts/make_figures.py`. 2 tests added. Prices are bit-for-bit the same as before in 34 combinations of settings | One solver for production, checks and figures |
 | 2026-12-28 | III Risk | New `src/hwoas/pricing/risk.py` and `tests/test_risk.py` (4 tests). It replaces six copies of the duration formula and two of the par swaps in `scripts/`. `BumpedCurve` and the key tenors moved there from `src/hwoas/study.py`. Definitions and shift sizes are unchanged; no result changes | One place for the risk definitions |
 | 2026-12-28 | Opening tables | New table of numerical methods with their files and checks. "Largest limitation" is now "Main limitation" and states the effect on the OAS where measured. No code or number changes | The code of the general numerical tools was not referenced; the limitations had not been ranked |
 | 2026-12-28 | Repository | Checks moved to `scripts/checks/`; paths, dates and the calibrated model shared by the scripts moved to `src/hwoas/study.py`; new `run_all.py`; `slow` and `bloomberg` test markers; ruff in CI. Terminal screenshots, old web pages, their images and three slide figures removed. Overview now marks the tree, Monte Carlo and Part IV as not implemented. Entries below keep the file paths of their date. No production number changes | One command to rebuild and check the results; no duplicated set-up code; no outdated numbers in the repository |
