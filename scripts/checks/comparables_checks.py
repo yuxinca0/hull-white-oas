@@ -40,6 +40,7 @@ from hwoas.numerics.regression import fit_line
 from hwoas.pricing.bonds import load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price
 from hwoas.pricing.quadrature import QuadraturePricer, solve_oas_quadrature
+from hwoas.pricing.risk import effective_duration
 from hwoas.study import AXES, END, RES, TRADE, load_study
 
 TARGET = "FHLB 5 09/28/29"
@@ -58,7 +59,7 @@ def analytics(args) -> dict:
     s = solve_oas_quadrature(GaussianModel(curve, a, sigma ** 2), bond, clean, N)[0]
     dn, up = (model(MovedCurve(curve, np.full(7, h))).dirty_price(s / 1e4) for h in (-25.0, 25.0))
     return {"bond": bond.name, "oas_bp": s, "moneyness_bp": moneyness_bp(HullWhite(curve, a, sigma), bond),
-            "effective_duration": (dn - up) / (2 * dirty * 25e-4), "pricer": pricer, "dirty": dirty}
+            "effective_duration": effective_duration(dn, dirty, up, 25), "pricer": pricer, "dirty": dirty}
 
 
 def line(table, axis, names, bond):

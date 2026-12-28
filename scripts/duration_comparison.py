@@ -21,6 +21,7 @@ import pandas as pd
 from hwoas.plotting import BENCHMARK, COLORS, MODEL, figure, save
 from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive
 from hwoas.pricing.conventions import flows_to, modified_duration, yield_from_price, yield_to_worst
+from hwoas.pricing.risk import effective_duration
 from hwoas.study import FIG, RES
 
 
@@ -28,7 +29,6 @@ def compute():
     bond, _ = load_deep_dive()
     pv = pd.read_csv(RES / "price_vs_shift.csv").set_index("shift_bp")
     s, p = pv.index.values, pv["callable"].values
-    h = 1e-4 * (s[1] - s[0])
     rows = []
     for i in range(1, len(s) - 1):
         n_m, cf_m = flows_to(bond, bond.coupon_dates[-1])
@@ -36,7 +36,7 @@ def compute():
         y_m, y_c = yield_from_price(n_m, cf_m, p[i]), yield_from_price(n_c, cf_c, p[i])
         worst, y_w, d_w = yield_to_worst(bond, p[i])
         rows.append({"shift_bp": s[i], "callable_dirty": p[i],
-                     "effective_duration": (p[i - 1] - p[i + 1]) / (2 * h * p[i]),
+                     "effective_duration": effective_duration(p[i - 1], p[i], p[i + 1], s[1] - s[0]),
                      "ytm_pct": 100 * y_m, "duration_to_maturity": modified_duration(n_m, cf_m, y_m),
                      "ytc_first_pct": 100 * y_c, "duration_to_first_call": modified_duration(n_c, cf_c, y_c),
                      "ytw_pct": 100 * y_w, "worst_date": worst, "duration_to_worst": d_w})

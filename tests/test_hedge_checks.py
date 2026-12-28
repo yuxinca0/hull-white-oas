@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hwoas.study import BumpedCurve
+from hwoas.pricing.risk import BumpedCurve
 
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda f: pd.read_csv(ROOT / "results" / f"{f}.csv")

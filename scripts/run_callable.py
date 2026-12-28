@@ -17,7 +17,8 @@ from hwoas.plotting import BENCHMARK, COLORS, MODEL, figure, save
 from hwoas.pricing.bonds import SETTLEMENT
 from hwoas.pricing.callable_bond import model_dirty_price, solve_oas, solve_z_spread
 from hwoas.pricing.pde import Event, Grid, cashflow, solve
-from hwoas.study import FIG, RES, BumpedCurve, load_study
+from hwoas.pricing.risk import bond_risk, bumped_price
+from hwoas.study import FIG, RES, load_study
 
 
 def main():
@@ -48,22 +49,17 @@ def main():
     s = base.oas_bp / 1e4
 
     # ---- effective duration and convexity at fixed OAS (+-25 bp parallel zero-rate shift)
-    def price(bp, callable_=True, sigma=cal.sigma, a=a_hat):
-        return model_dirty_price(HullWhite(BumpedCurve(curve, bp), a, sigma), bond, s, callable_)
-
-    h, rows_dc = 25.0, []
+    risk = []
     for name, cb in [("callable", True), ("bullet", False)]:
-        p0, pu, pdn = price(0, cb), price(h, cb), price(-h, cb)
-        dur = (pdn - pu) / (2 * p0 * h / 1e4)
-        conv = (pdn + pu - 2 * p0) / (p0 * (h / 1e4) ** 2)
-        print(f"{name:8s}: price {p0:.4f}, effective duration {dur:.3f}, effective convexity {conv:.1f}")
-        rows_dc.append({"bond": name, "dirty_price": p0, "effective_duration": dur, "effective_convexity": conv})
-    pd.DataFrame(rows_dc).to_csv(RES / "risk_deep_dive.csv", index=False, float_format="%.4f")
+        k = bond_risk(hw, bond, s, cb)
+        print(f"{name:8s}: price {k.price:.4f}, effective duration {k.duration:.3f}, effective convexity {k.convexity:.1f}")
+        risk.append({"bond": name, "dirty_price": k.price, "effective_duration": k.duration, "effective_convexity": k.convexity})
+    pd.DataFrame(risk).to_csv(RES / "risk_deep_dive.csv", index=False, float_format="%.4f")
 
     # ---- price vs parallel shift (negative convexity)
     shifts = np.arange(-200, 201, 25)
-    pv = pd.DataFrame({"shift_bp": shifts, "callable": [price(b, True) for b in shifts],
-                       "bullet": [price(b, False) for b in shifts]})
+    pv = pd.DataFrame({"shift_bp": shifts, "callable": [bumped_price(hw, bond, s, b) for b in shifts],
+                       "bullet": [bumped_price(hw, bond, s, b, callable_=False) for b in shifts]})
     pv.to_csv(RES / "price_vs_shift.csv", index=False, float_format="%.4f")
 
     # ---- sensitivity of the OAS to a (sigma re-calibrated) and to sigma (a fixed)

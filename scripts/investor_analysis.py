@@ -34,12 +34,12 @@ import pandas as pd
 from hwoas.marketdata.treasury import extract_trade_date, filter_point_in_time, read_raw
 from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
-from hwoas.numerics.linalg import lu_factor, lu_solve
 from hwoas.numerics.roots import brent
 from hwoas.pricing.bonds import SETTLEMENT
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
 from hwoas.pricing.conventions import flows_to, yield_from_price
-from hwoas.study import END, FACE, KEYS, RES, TRADE, TREASURY, BumpedCurve, load_study
+from hwoas.pricing.risk import KEYS, BumpedCurve, ParSwap, bond_risk, bumped_price, hedge_ratios, key_rate_dv01s, vega
+from hwoas.study import END, FACE, RES, TRADE, TREASURY, load_study
 
 
 def oas_job(args):
@@ -52,7 +52,7 @@ def value_job(args):
     curve, a, sigma, bond, clean, ref = args
     hw = HullWhite(curve, a, sigma)
     dirty, oas = market_dirty_price(bond, clean), solve_oas(hw, bond, clean).oas_bp
-    p = {bp: model_dirty_price(HullWhite(BumpedCurve(curve, bp), a, sigma), bond, oas / 1e4) for bp in (-25, 25)}
+    risk = bond_risk(hw, bond, oas / 1e4)
     z = solve_z_spread(hw, bond, clean)
     end = bond.coupon_dates[-1]
     y = yield_from_price(*flows_to(bond, end), dirty)
@@ -64,8 +64,8 @@ def value_job(args):
     row = {"bond": bond.name, "maturity": end, "first_call": bond.call_dates[0], "n_calls": len(bond.call_dates),
            "clean_price": clean, "moneyness_bp": 1e4 * (bond.coupon - fwd), "z_spread_bp": z,
            "option_cost_bp": z - oas, "oas_bp": oas, "ytm_pct": 100 * y, "treasury_spread_bp": 1e4 * (y - y_ust),
-           "effective_duration": (p[-25] - p[25]) / (2 * dirty * 25e-4),
-           "effective_convexity": (p[-25] + p[25] - 2 * dirty) / (dirty * 25e-4 ** 2),
+           "effective_duration": risk.duration,
+           "effective_convexity": risk.convexity,
            "deep_dive_richer_by": 0.0, "breakeven_sigma_gap_bp": 0.0}
     if bond.name != main.name:
         target = market_dirty_price(main, main_clean)
@@ -77,35 +77,26 @@ def value_job(args):
 
 
 def hedge(curve, a, sigma, bond, clean):
-    s = solve_oas(HullWhite(curve, a, sigma), bond, clean).oas_bp / 1e4
+    """Key-rate risk, vega, swap notionals and hedged P&L of USD 10 million of the bond."""
+    hw = HullWhite(curve, a, sigma)
+    s = solve_oas(hw, bond, clean).oas_bp / 1e4
     dirty = market_dirty_price(bond, clean)
-
-    def price(bp, key, ds=0.0):
-        return model_dirty_price(HullWhite(BumpedCurve(curve, bp, key), a, sigma + ds), bond, s)
-
-    dv01 = np.array([(price(-10, k) - price(10, k)) / 20 for k in KEYS])          # points per bp
-    M, coupons = np.empty((len(KEYS), len(KEYS))), []
-    for j, n in enumerate(KEYS):
-        t = np.arange(1, int(n) + 1)
-        c = float((1 - curve.df(n)) / curve.df(t).sum())
-        coupons.append(c)
-        for i, k in enumerate(KEYS):
-            leg = lambda bp: 100 * float(c * BumpedCurve(curve, bp, k).df(t).sum() + BumpedCurve(curve, bp, k).df(n))
-            M[i, j] = (leg(-10) - leg(10)) / 20
-    x = lu_solve(lu_factor(M), dv01)
+    swaps = [ParSwap.at_par(curve, n) for n in KEYS]
+    dv01 = key_rate_dv01s(lambda c: model_dirty_price(HullWhite(c, a, sigma), bond, s), curve)     # points per bp
+    M = np.column_stack([key_rate_dv01s(swap.fixed_leg, curve) for swap in swaps])
+    x = hedge_ratios(dv01, M)
     rows = [(f"key_rate_duration_{int(k)}y", 1e4 * d / dirty, "years") for k, d in zip(KEYS, dv01)]
     rows += [("effective_duration", 1e4 * dv01.sum() / dirty, "years"),
              ("dv01", dv01.sum() * FACE / 100, "USD per bp, 10mm face")]
     rows += [(f"swap_notional_{int(k)}y", v * FACE / 1e6, "USD mm pay-fixed, 10mm face, key-rate matched") for k, v in zip(KEYS, x)]
     rows += [(f"swap_notional_{int(k)}y_only", dv01.sum() / M[:, j].sum() * FACE / 1e6, "USD mm pay-fixed, 10mm face, DV01 matched")
              for j, k in enumerate(KEYS)]
-    rows += [("vega", (price(0, None, 1e-4) - price(0, None, -1e-4)) / 2 * FACE / 100, "USD per +1 bp of sigma, 10mm face")]
+    rows += [("vega", vega(hw, bond, s) * FACE / 100, "USD per +1 bp of sigma, 10mm face")]
     pnl = []
     for bp in (-200, -100, -50, 0, 50, 100, 200):
-        b = BumpedCurve(curve, bp)
-        bond_pnl = (price(bp, None) - dirty) * FACE / 100
-        swap_pnl = sum(v * FACE * (1 - c * b.df(np.arange(1, int(n) + 1)).sum() - b.df(n))
-                       for v, c, n in zip(x, coupons, KEYS))
+        moved = BumpedCurve(curve, bp)
+        bond_pnl = (bumped_price(hw, bond, s, bp) - dirty) * FACE / 100
+        swap_pnl = sum(v * swap.pay_fixed_value(moved) for v, swap in zip(x, swaps)) * FACE / 100
         pnl.append({"shift_bp": bp, "bond_usd": bond_pnl, "swaps_usd": float(swap_pnl), "net_usd": bond_pnl + float(swap_pnl)})
     return pd.DataFrame(rows, columns=["measure", "value", "unit"]), pd.DataFrame(pnl)
 

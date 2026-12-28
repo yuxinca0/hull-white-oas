@@ -35,7 +35,8 @@ from hwoas.numerics.regression import fit_line
 from hwoas.numerics.roots import brent
 from hwoas.pricing.bonds import SETTLEMENT, load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas
-from hwoas.study import AXES, RES, BumpedCurve, load_study
+from hwoas.pricing.risk import bond_risk, bumped_price
+from hwoas.study import AXES, RES, load_study
 
 CLOSEST = "FHLB 5 06/29/29"
 GAP_START, GAP_END = "2026-11-02", "2026-11-20"
@@ -61,10 +62,9 @@ def bond_job(args):
     curve, a, sigma, bond, clean = args
     hw = HullWhite(curve, a, sigma)
     oas = solve_oas(hw, bond, clean).oas_bp
-    dn, up = (model_dirty_price(HullWhite(BumpedCurve(curve, bp), a, sigma), bond, oas / 1e4) for bp in (-25, 25))
     fwd = coterminal_swaptions(bond.call_dates[:1], bond.coupon_dates[-1])[0].forward_rate(hw)
     return {"moneyness_bp": 1e4 * (bond.coupon - fwd), "oas_bp": oas,
-            "effective_duration": (dn - up) / (2 * market_dirty_price(bond, clean) * 25e-4)}
+            "effective_duration": bond_risk(hw, bond, oas / 1e4).duration}
 
 
 def line_estimate(table, axis, target, use):
@@ -112,9 +112,9 @@ def challenge(args):
     """What a quoted clean price implies for the target bond."""
     curve, a, sigma, bond, quote, base_oas, base_price, fitted_oas, peers = args
     s, target = base_oas / 1e4, market_dirty_price(bond, quote)
-    oas = solve_oas(HullWhite(curve, a, sigma), bond, quote).oas_bp
-    rate = brent(lambda bp: model_dirty_price(HullWhite(BumpedCurve(curve, bp), a, sigma), bond, s) - target,
-                 0.0, 100.0, xtol=1e-6)
+    hw = HullWhite(curve, a, sigma)
+    oas = solve_oas(hw, bond, quote).oas_bp
+    rate = brent(lambda bp: bumped_price(hw, bond, s, bp) - target, 0.0, 100.0, xtol=1e-6)
     vol = brent(lambda v: model_dirty_price(HullWhite(curve, a, v), bond, s) - target, sigma, 2 * sigma, xtol=1e-10)
     return {"quote": quote, "vs_bval_mid": quote - base_price, "implied_oas_bp": oas, "fitted_oas_bp": fitted_oas,
             "peer_oas_min_bp": min(peers), "peer_oas_max_bp": max(peers), "rate_move_bp": rate,

@@ -1189,7 +1189,7 @@ Answer what a buyer of the bond asks: is its spread thin against comparable bond
 
 #### ii. Overview
 
-`scripts/investor_analysis.py` re-solves the OAS of the four FHLB bonds under other volatilities and issuer behaviour, compares their terms, spreads and risk, and computes key-rate durations and a SOFR swap hedge for the deep-dive bond.
+`scripts/investor_analysis.py` re-solves the OAS of the four FHLB bonds under other volatilities and issuer behaviour, compares their terms, spreads and risk, and computes key-rate durations and a SOFR swap hedge for the deep-dive bond. The risk formulas (DV01, effective duration and convexity, key-rate DV01s, vega, par swaps, hedge ratios) are in `src/hwoas/pricing/risk.py`.
 
 #### iii. Data
 
@@ -1279,6 +1279,9 @@ Hedge of USD 10 million face: DV01 USD 1,667 per bp; key-rate durations 0.50 / 0
 | Price rises with the threshold; a threshold never reached gives the no-call price | To $10^{-4}$ | `test_call_threshold_moves_price_from_optimal_call_to_bullet` |
 | Key-rate bumps sum to a parallel shift | To $10^{-14}$ | `test_key_rate_bumps_sum_to_parallel_shift` |
 | Buy-new and switch use the ask and bid sides stated above | Exact | `test_switch_uses_tradable_sides` |
+| Risk formulas on a quadratic price function with known duration and convexity | $10^{-12}$; $10^{-8}$ relative | `test_central_differences_are_exact_for_a_quadratic_price` |
+| Bond without the call: duration and convexity by PDE vs present-value-weighted times | $2 \times 10^{-5}$; $2 \times 10^{-3}$ relative | `test_bond_without_the_call_matches_its_closed_form` |
+| Par swaps are worth zero at the start; the hedge offsets every key-rate DV01 | $10^{-12}$; $10^{-15}$ | `test_par_swap_is_worth_zero_and_payer_gains_when_rates_rise`, `test_hedge_offsets_every_key_rate` |
 | The hedged position loses in both directions and by less than 45% of the unhedged move | Holds | `test_hedge_leaves_only_negative_convexity` |
 | Stored results agree with `peer_oas.csv` and `risk_deep_dive.csv`; the deep-dive bond has the lowest OAS in every case | Holds | `test_stored_results_are_consistent` |
 
@@ -1591,6 +1594,7 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-28 | III Risk | New `src/hwoas/pricing/risk.py` and `tests/test_risk.py` (4 tests). It replaces six copies of the duration formula and two of the par swaps in `scripts/`. `BumpedCurve` and the key tenors moved there from `src/hwoas/study.py`. Definitions and shift sizes are unchanged; no result changes | One place for the risk definitions |
 | 2026-12-28 | Opening tables | New table of numerical methods with their files and checks. "Largest limitation" is now "Main limitation" and states the effect on the OAS where measured. No code or number changes | The code of the general numerical tools was not referenced; the limitations had not been ranked |
 | 2026-12-28 | Repository | Checks moved to `scripts/checks/`; paths, dates and the calibrated model shared by the scripts moved to `src/hwoas/study.py`; new `run_all.py`; `slow` and `bloomberg` test markers; ruff in CI. Terminal screenshots, old web pages, their images and three slide figures removed. Overview now marks the tree, Monte Carlo and Part IV as not implemented. Entries below keep the file paths of their date. No production number changes | One command to rebuild and check the results; no duplicated set-up code; no outdated numbers in the repository |
 | 2026-12-26 | III Sources (call decision, OAS, root finding, duration) | Added Kalotay, Williams and Fabozzi (1993, pp. 37–46 read, pp. 35–36 in part), Brent (1971, abstract) and Sarkar and Hong (2004, abstract). New limitation: the refinancing-cost rule leaves out the cost of refinancing at maturity. No code or number changes | These sources were open items; the first supports the lower-bound statement, the call rule and the OAS and duration formulas |

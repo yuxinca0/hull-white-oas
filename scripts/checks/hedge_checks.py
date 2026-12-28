@@ -41,12 +41,12 @@ from hwoas.marketdata.treasury import TENORS, filter_point_in_time, read_raw
 from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.gaussian import GaussianModel
 from hwoas.model.hull_white import HullWhite
-from hwoas.numerics.linalg import lu_factor, lu_solve
 from hwoas.pricing.bonds import load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price
 from hwoas.pricing.conventions import flows_to, modified_duration, yield_from_price
 from hwoas.pricing.quadrature import QuadraturePricer, solve_oas_quadrature
-from hwoas.study import FACE, KEYS, RES, TRADE, TREASURY, load_study
+from hwoas.pricing.risk import KEYS, ParSwap, dv01, effective_duration, hedge_ratios
+from hwoas.study import FACE, RES, TRADE, TREASURY, load_study
 
 N = 201
 COLUMNS = ("1 Mo", "3 Mo", "6 Mo", "1 Yr", "2 Yr", "3 Yr", "5 Yr")
@@ -83,7 +83,7 @@ class Position:
         self.curve, self.a, self.sigma, self.bond = curve, a, sigma, bond
         self.spread = solve_oas_quadrature(GaussianModel(curve, a, sigma ** 2), bond, clean, N)[0] / 1e4
         self.dirty = market_dirty_price(bond, clean)
-        self.par = {n: float((1 - curve.df(n)) / curve.df(np.arange(1, n + 1)).sum()) for n in map(int, KEYS)}
+        self.par_swaps = [ParSwap.at_par(curve, n) for n in KEYS]
 
     def price(self, move=None, sigma=None, callable_=True, curve=None, a=None, spread=None) -> float:
         c = curve or self.curve
@@ -92,18 +92,18 @@ class Position:
 
     def swaps(self, move) -> np.ndarray:
         """Value of the pay-fixed swaps, struck at today's par rates."""
-        c = MovedCurve(self.curve, move)
-        return np.array([100 * (1 - k * c.df(np.arange(1, n + 1)).sum() - c.df(n)) for n, k in self.par.items()])
+        moved = MovedCurve(self.curve, move)
+        return np.array([s.pay_fixed_value(moved) for s in self.par_swaps])
 
     def key_rates(self, move, h=10.0):
         """(key-rate DV01s of the bond, matrix of swap key-rate gains: rows keys, columns swaps), points per bp."""
         hats = h * np.array([np.interp(NODES, KEYS, [float(j == k) for j in KEYS]) for k in KEYS])
-        bond = np.array([(self.price(move - d) - self.price(move + d)) / (2 * h) for d in hats])
-        return bond, np.array([(self.swaps(move + d) - self.swaps(move - d)) / (2 * h) for d in hats])
+        bond = np.array([dv01(self.price(move - d), self.price(move + d), h) for d in hats])
+        return bond, np.array([-dv01(self.swaps(move - d), self.swaps(move + d), h) for d in hats])
 
 
 def duration(pos: Position, up: float, down: float, h: float) -> float:
-    return (down - up) / (2 * pos.dirty * h / 1e4)
+    return effective_duration(down, pos.dirty, up, h)
 
 
 @lru_cache(maxsize=1)
@@ -180,8 +180,8 @@ def stage_backtest():
 def hedges(pos: Position) -> dict[str, np.ndarray]:
     """Notional of the 1Y, 2Y and 3Y pay-fixed swaps per unit of bond face."""
     kr, M = pos.key_rates(flat(0))
-    only = lambda j, dv01: np.eye(len(KEYS))[j] * dv01 / M[:, j].sum()
-    out = {"none": np.zeros(len(KEYS)), "1Y+2Y+3Y": lu_solve(lu_factor(M), kr)}
+    only = lambda j, total: np.eye(len(KEYS))[j] * total / M[:, j].sum()
+    out = {"none": np.zeros(len(KEYS)), "1Y+2Y+3Y": hedge_ratios(kr, M)}
     out |= {f"{int(k)}Y": only(j, kr.sum()) for j, k in enumerate(KEYS)}
     for label, end in (("maturity", pos.bond.coupon_dates[-1]), ("first call", pos.bond.call_dates[0])):
         n, cf = flows_to(pos.bond, end)
@@ -224,7 +224,7 @@ def stage_curve_moves():
         for h in (-1, 1):
             c = bootstrap([replace(i, quote=i.quote + h / 1e4 * (i.label == q.label)) for i in ci.instruments], ci.knots, ci.constraints,
                           cutoff=ci.cutoff)
-            s = np.array([100 * (1 - k * c.df(np.arange(1, n + 1)).sum() - c.df(n)) for n, k in pos.par.items()])
+            s = np.array([swap.pay_fixed_value(c) for swap in pos.par_swaps])
             v[h] = np.array([pos.price(curve=c), s @ x]) * USD
         d = (v[1] - v[-1]) / 2
         rows.append({"quote": q.label, "bond_usd_per_bp": d[0], "swaps_usd_per_bp": d[1], "net_usd_per_bp": d.sum()})
@@ -237,7 +237,7 @@ def stage_curve_moves():
 def state_job(args):
     pos, move = args
     kr, M = pos.key_rates(move)
-    return pos.price(move), pos.swaps(move), lu_solve(lu_factor(M), kr)
+    return pos.price(move), pos.swaps(move), hedge_ratios(kr, M)
 
 
 def stage_rebalancing(window: int = 21):
@@ -274,9 +274,8 @@ def stage_overlay(h: float = 10.0):
     n = -vega(lambda s: pos.price(sigma=s)) / vega(lambda s: rec(flat(0), s))
     kr, M = pos.key_rates(flat(0))
     hats = h * np.array([np.interp(NODES, KEYS, [float(j == k) for j in KEYS]) for k in KEYS])
-    kr_rec = np.array([(rec(-d) - rec(d)) / (2 * h) for d in hats])
-    lu = lu_factor(M)
-    x = {"swaps": (lu_solve(lu, kr), 0.0), "swaps + receivers": (lu_solve(lu, kr + n * kr_rec), n)}
+    kr_rec = np.array([dv01(rec(-d), rec(d), h) for d in hats])
+    x = {"swaps": (hedge_ratios(kr, M), 0.0), "swaps + receivers": (hedge_ratios(kr + n * kr_rec, M), n)}
     rows = []
     for name, (s, r) in x.items():
         for bp in (-200, -100, -50, 50, 100, 200):
