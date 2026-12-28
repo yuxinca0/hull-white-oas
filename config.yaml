@@ -1,7 +1,9 @@
 # Run parameters for the whole project. Scripts read these values;
 # command-line flags can override them for a single run.
 
-trade_date: 2026-11-23   # T: every market input is taken as of this close
+trade_date: 2026-11-23   # T: every market input is taken as of this close; the only place where T is set.
+                         # Another date needs data files with that date in their names, and a new choice of
+                         # short-end quotes (SHORT_OIS in src/hwoas/curve/sofr_curve.py).
 
 paths:                   # relative to the repository root; {year} and {date} come from trade_date
   treasury_raw: data/raw/treasury/daily-treasury-rates-{year}.csv   # {year} is filled in from trade_date

@@ -18,7 +18,8 @@ from datetime import date
 
 import numpy as np
 
-from hwoas.curve.sofr_curve import SETTLE, year
+from hwoas.config import TRADE_DATE
+from hwoas.curve.sofr_curve import year
 from hwoas.dates import act360, add_months, modified_following
 from hwoas.marketdata.vols import atm_normal_vol, label_months
 from hwoas.model.hull_white import HullWhite
@@ -67,9 +68,9 @@ def vcub_swaptions(expiries=A_EXPIRIES, tenors=A_TENORS) -> list[Swaption]:
     out = []
     for e in expiries:
         m = label_months(e)
-        exp = modified_following(add_months(SETTLE, m))
+        exp = modified_following(add_months(TRADE_DATE, m))
         for n in tenors:
-            ends = [modified_following(add_months(SETTLE, m + 12 * k)) for k in range(1, n + 1)]
+            ends = [modified_following(add_months(TRADE_DATE, m + 12 * k)) for k in range(1, n + 1)]
             out.append(Swaption(
                 label=f"{e} x {n}Y", expiry=year(exp), pay_times=np.array([year(d) for d in ends]),
                 taus=np.array([act360(a, b) for a, b in zip([exp] + ends[:-1], ends)]),

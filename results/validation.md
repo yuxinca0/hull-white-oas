@@ -9,7 +9,7 @@ Filled in by hand from the test or file in the "Source" column; `python run_all.
 | Layer | Component | Check | Measured | Tolerance | Status | Source |
 |---|---|---|---|---|---|---|
 | V1 | Market data | Rows after the trade date dropped; percent converted to decimal | 2/2 tests passed | All pass | Pass | `tests/test_treasury.py` |
-| V1 | Config | Trade date read from `config.yaml` | 1/1 test passed | All pass | Pass | `tests/test_config.py` |
+| V1 | Config | Trade date read from `config.yaml` and not repeated in the code; curve dates that follow from it | 3/3 tests passed | All pass | Pass | `tests/test_config.py` |
 | V1 | Interpolation | Knots, piecewise-constant forwards (right-continuous at knots), short end vs `numpy.interp`, continuity at cutoff, flat end, $\int f = TR$, extrapolation, bad inputs | 23/23 tests passed | All pass | Pass | `tests/test_interpolation.py` |
 | V1 | Linear solver | LU without pivoting on the cubic spline system: min relative pivot, condition number (Treasury 3–30Y test knots) | 0.81; 24.0 | > 0.5; < 100 | Pass | `tests/test_bspline.py` |
 | V1 | Linear solver | Same check on the SOFR 3Y–50Y knots | 0.90; 46.1 | > 0.5; < 100 | Pass | `tests/test_bootstrap.py` |

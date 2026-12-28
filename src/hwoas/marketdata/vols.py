@@ -1,13 +1,14 @@
-"""Swaption volatilities: Bloomberg VCUB, USD SOFR, ATM, normal (bp), 2026-11-23."""
+"""Swaption volatilities: Bloomberg VCUB, USD SOFR, ATM, normal (bp), on the trade date."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-VCUB = Path(__file__).resolve().parents[3] / "data" / "raw" / "bloomberg" / "vcub_usd_sofr_atm_normal_2026-11-23.csv"
+from hwoas.config import TRADE_DATE
+from hwoas.marketdata.sofr import BLOOMBERG
+
+VCUB = BLOOMBERG / f"vcub_usd_sofr_atm_normal_{TRADE_DATE}.csv"
 
 
 def label_months(label: str) -> int:

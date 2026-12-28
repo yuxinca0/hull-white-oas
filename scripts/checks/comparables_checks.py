@@ -32,12 +32,11 @@ from oas_checks import SKEWS_BP, moneyness_bp, shifted_curve, three_pm_shift, tr
 from pde_checks import RULES, rule_job
 
 from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.marketdata.sofr import BLOOMBERG
 from hwoas.model.calibration import calibrate, calibrate_sigma, coterminal_swaptions
 from hwoas.model.gaussian import GaussianModel
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.regression import fit_line
-from hwoas.pricing.bonds import load_extended_peers
+from hwoas.pricing.bonds import BVAL_HISTORY, load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price
 from hwoas.pricing.quadrature import QuadraturePricer, solve_oas_quadrature
 from hwoas.pricing.risk import effective_duration
@@ -99,7 +98,7 @@ def stage_history():
     with ProcessPoolExecutor() as ex:
         out = list(ex.map(day_job, jobs))
     fits, loo = (pd.DataFrame([r for o in out for r in o[i]]) for i in (0, 1))
-    h = pd.read_csv(BLOOMBERG / "fhlb_bval_history_2026-10-30_2026-11-23.csv")
+    h = pd.read_csv(BVAL_HISTORY)
     h["half_bid_ask"] = (h["bval_ask"] - h["bval_bid"]) / 2
     loo["date"] = loo["date"].astype(str)
     loo = loo.merge(h[["date", "name", "half_bid_ask"]].rename(columns={"name": "bond"}), on=["date", "bond"])

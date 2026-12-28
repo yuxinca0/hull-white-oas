@@ -36,12 +36,11 @@ from oas_checks import shifted_curve, tenor_years
 
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.marketdata.sofr import BLOOMBERG
 from hwoas.marketdata.treasury import TENORS, filter_point_in_time, read_raw
 from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.gaussian import GaussianModel
 from hwoas.model.hull_white import HullWhite
-from hwoas.pricing.bonds import load_extended_peers
+from hwoas.pricing.bonds import BVAL_HISTORY, load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price
 from hwoas.pricing.conventions import flows_to, modified_duration, yield_from_price
 from hwoas.pricing.quadrature import QuadraturePricer, solve_oas_quadrature
@@ -71,7 +70,7 @@ def treasury_history() -> pd.DataFrame:
 
 
 def bval_mids() -> pd.DataFrame:
-    h = pd.read_csv(BLOOMBERG / "fhlb_bval_history_2026-10-30_2026-11-23.csv", parse_dates=["date"])
+    h = pd.read_csv(BVAL_HISTORY, parse_dates=["date"])
     h["mid"] = (h["bval_bid"] + h["bval_ask"]) / 2
     return h.pivot(index="date", columns="name", values="mid")
 

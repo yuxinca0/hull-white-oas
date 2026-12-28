@@ -25,6 +25,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
+from hwoas.config import TRADE_DATE
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import FOMC_UNTIL, SHORT_OIS, formal_inputs, futures, futures_inputs, replication_inputs, swaps, year
 from hwoas.marketdata import sofr as md
@@ -92,7 +93,7 @@ def main():
     }
     ci = formal_inputs()
     edges = np.r_[0.0, ci.knots[:9]]                       # 8 FOMC segments, then to the 18M knot
-    names = ["11/23/26"] + [f"{d:%m/%d/%y}" for d in ci.knot_dates[:8]]
+    names = [f"{TRADE_DATE:%m/%d/%y}"] + [f"{d:%m/%d/%y}" for d in ci.knot_dates[:8]]
     rows = []
     for name, c in curves.items():
         f = 100 * np.diff(np.r_[0.0, c.curve.tr(edges[1:])]) / np.diff(edges)     # average forward on the segment

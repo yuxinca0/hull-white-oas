@@ -31,6 +31,7 @@ import sys
 import numpy as np
 import pandas as pd
 
+from hwoas.config import TRADE_DATE
 from hwoas.curve.sofr_curve import year
 from hwoas.marketdata.vols import read_vcub
 from hwoas.model.hull_white import HullWhite
@@ -107,7 +108,7 @@ def fig_value_surface(hw, bond, s):
         ax.plot(t, 100 * (f + s), color="#1a1a1a", lw=1, ls="--", label="Today's forward rate f(0,t) + OAS")
         for tc in cb["notice_years"]:
             ax.axvline(tc, color="#ffffff", lw=0.5, alpha=0.6)
-        ax.set(xlim=(0, t[-1]), ylim=(-1, 10), xlabel="Years from 2026-11-23",
+        ax.set(xlim=(0, t[-1]), ylim=(-1, 10), xlabel=f"Years from {TRADE_DATE}",
                ylabel="Short rate r = x + f(0,t) + OAS (%)")
         fig.colorbar(pc, ax=ax, fraction=0.035, pad=0.02, label="Value per 100")
         ax.text(2.05, 2.0, "Issuer calls\n(rates below r*)", color="white", fontsize=9, ha="center")

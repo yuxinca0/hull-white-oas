@@ -32,6 +32,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
+from hwoas.config import TRADE_DATE
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import futures, swaps, year
 from hwoas.dates import act360
@@ -161,7 +162,7 @@ def stage_benchmark():
 # -- timing --------------------------------------------------------------------------------------
 def read_oas1() -> dict[str, float]:
     """S490 rates on Bloomberg OAS1, time stamp 11/23 3PM (decimals)."""
-    df = pd.read_csv(md.BLOOMBERG / "oas1_s490_3pm_2026-11-23.csv")
+    df = pd.read_csv(md.BLOOMBERG / f"oas1_s490_3pm_{TRADE_DATE}.csv")
     return dict(zip(df["tenor"], df["rate_pct"] / 100))
 
 

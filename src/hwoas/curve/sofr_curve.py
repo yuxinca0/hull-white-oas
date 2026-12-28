@@ -11,7 +11,7 @@ futures     : comparison only. FixedIncome lecture notes, chapter 12: SR3 future
 replication : knots at each instrument's last date, TR linear everywhere
               (Bloomberg ICVS "Step Forward (Cont)"); used to check the implementation.
 
-Curve time: years from the settle (trade) date, ACT/365.
+Curve time: years from the trade date (config.yaml), ACT/365.
 """
 
 from __future__ import annotations
@@ -21,16 +21,16 @@ from datetime import date, timedelta
 
 import numpy as np
 
+from hwoas.config import CONFIG, TRADE_DATE
 from hwoas.curve.instruments import OISSwap, SOFRFuture, equal_step, fixed_forward
 from hwoas.dates import act360, act365, add_business_days, swap_schedule
 from hwoas.marketdata import sofr as md
 
-SETTLE = date(2026, 11, 23)
 SPOT_LAG = 2      # swaps start T+2 business days
 PAY_DELAY = 2     # business days from accrual end to payment
 
 
-def year(d: date, settle: date = SETTLE) -> float:
+def year(d: date, settle: date = TRADE_DATE) -> float:
     return act365(settle, d)
 
 
@@ -57,7 +57,7 @@ def realized_growth(fixings, start: date, end: date) -> float:
     return g
 
 
-def futures(version: str = "futures_ois", settle: date = SETTLE,
+def futures(version: str = "futures_ois", settle: date = TRADE_DATE,
             price: str = "settlement_price") -> list[SOFRFuture]:
     """The four SR3 contracts Sep26-Jun27, quoted as 100 - price - convexity.
 
@@ -86,7 +86,7 @@ def futures(version: str = "futures_ois", settle: date = SETTLE,
     return out
 
 
-def swaps(version: str, settle: date = SETTLE) -> list[OISSwap]:
+def swaps(version: str, settle: date = TRADE_DATE) -> list[OISSwap]:
     """SOFR OIS par swaps at mid, with Bloomberg's schedule conventions."""
     members = md.read_members(version)
     effective = add_business_days(settle, SPOT_LAG)
@@ -124,8 +124,13 @@ def last_fixing_forward() -> float:
     return 365.0 * np.log1p(fx["rate"] / 360.0)
 
 
-CUTOFF_DATE = date(2029, 11, 26)   # 3Y swap knot: linear in TR up to here, cubic spline beyond
-FOMC_UNTIL = date(2027, 11, 30)    # FOMC knots cover the swaps up to 1Y
+def _last_period(months: int) -> tuple[date, date, date]:
+    """Accrual start, accrual end and payment date of the last period of a swap traded on the trade date."""
+    return swap_schedule(add_business_days(TRADE_DATE, SPOT_LAG), months, "MO", PAY_DELAY)[-1]
+
+
+CUTOFF_DATE = _last_period(round(12 * CONFIG["curve"]["cutoff_years"]))[1]   # linear in TR up to this swap knot, cubic spline beyond
+FOMC_UNTIL = _last_period(12)[2]                                             # FOMC knots cover the swaps up to 1Y
 
 # One quote per FOMC segment, in segment order.
 SHORT_OIS = ("2W", "2M", "4M", "5M", "6M", "8M", "10M", "1Y")
@@ -133,7 +138,7 @@ SHORT_OIS = ("2W", "2M", "4M", "5M", "6M", "8M", "10M", "1Y")
 
 def _fomc_then_swap_knots(long_swaps: list[OISSwap]):
     """Knot dates and labels: FOMC effective days up to FOMC_UNTIL, then swap last accrual dates."""
-    fomc = fomc_effective_dates(SETTLE, FOMC_UNTIL)
+    fomc = fomc_effective_dates(TRADE_DATE, FOMC_UNTIL)
     dates = fomc + [s.end_date for s in long_swaps]
     return dates, [f"FOMC {d:%m/%d/%y}" for d in fomc] + [s.label for s in long_swaps]
 

@@ -8,9 +8,12 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.sofr_curve import SETTLE
+from hwoas.config import TRADE_DATE
 from hwoas.dates import add_business_days, subtract_business_days
 from hwoas.marketdata.sofr import BLOOMBERG
+
+SETTLEMENT = add_business_days(TRADE_DATE, 1)    # agency bonds settle T+1
+BVAL_HISTORY = BLOOMBERG / f"fhlb_bval_history_2026-10-30_{TRADE_DATE}.csv"
 
 
 def days_30_360(d0: date, d1: date) -> int:
@@ -64,21 +67,21 @@ def semiannual_dates(first: date, maturity: date) -> list:
 
 
 def load_deep_dive() -> tuple[CallableBond, dict]:
-    """FHLB 5 09/28/29 (3130BCAL7) and its 2026-11-23 BVAL prices."""
-    df = pd.read_csv(BLOOMBERG / "fhlb_deep_dive_terms_2026-11-23.csv").set_index("field")["value"]
+    """FHLB 5 09/28/29 (3130BCAL7) and its BVAL prices on the trade date."""
+    df = pd.read_csv(BLOOMBERG / f"fhlb_deep_dive_terms_{TRADE_DATE}.csv").set_index("field")["value"]
     d = lambda s: date.fromisoformat(s)
     cds = semiannual_dates(d(df["first_coupon_date"]), d(df["maturity"]))
     bond = CallableBond(name=df["name"], coupon=float(df["coupon_pct"]) / 100, coupon_dates=cds,
                         accrual_start=d(df["interest_accrual_date"]),
                         call_dates=[d(x) for x in df["call_dates"].split(";")],
                         notice_days=int(df["call_notice_business_days"]))
-    prices = {"hp_mid": float(df["bval_mid_2026-11-23_hp"]), "srch_mid": float(df["bval_mid_2026-11-23_srch"]),
-              "bid": float(df["bval_bid_2026-11-23"]), "ask": float(df["bval_ask_2026-11-23"])}
+    prices = {"hp_mid": float(df[f"bval_mid_{TRADE_DATE}_hp"]), "srch_mid": float(df[f"bval_mid_{TRADE_DATE}_srch"]),
+              "bid": float(df[f"bval_bid_{TRADE_DATE}"]), "ask": float(df[f"bval_ask_{TRADE_DATE}"])}
     return bond, prices
 
 
 def _read_bonds(file: str) -> list[tuple[CallableBond, dict]]:
-    """Bonds of one terms file with their CUSIP and 2026-11-23 BVAL bid, mid and ask (HP)."""
+    """Bonds of one terms file with their CUSIP and BVAL bid, mid and ask on the trade date (HP)."""
     df = pd.read_csv(BLOOMBERG / file, dtype=str)
     d = lambda s: date.fromisoformat(s)
     out = []
@@ -88,19 +91,16 @@ def _read_bonds(file: str) -> list[tuple[CallableBond, dict]]:
                             accrual_start=d(r["interest_accrual_date"]),
                             call_dates=[d(x) for x in r["call_dates"].split(";")],
                             notice_days=int(r["call_notice_business_days"]))
-        bid, ask = float(r["bval_bid_2026-11-23"]), float(r["bval_ask_2026-11-23"])
+        bid, ask = float(r[f"bval_bid_{TRADE_DATE}"]), float(r[f"bval_ask_{TRADE_DATE}"])
         out.append((bond, {"cusip": r["cusip"], "bid": bid, "ask": ask, "mid": round((bid + ask) / 2, 6)}))
     return out
 
 
 def load_peers() -> list[tuple[CallableBond, dict]]:
     """The three FHLB callables maturing within 3 months of the deep-dive bond."""
-    return _read_bonds("fhlb_peers_2026-11-23.csv")
+    return _read_bonds(f"fhlb_peers_{TRADE_DATE}.csv")
 
 
 def load_extended_peers() -> list[tuple[CallableBond, dict]]:
     """The two FHLB callables maturing 4 to 6 months before the deep-dive bond."""
-    return _read_bonds("fhlb_peers_extended_2026-11-23.csv")
-
-
-SETTLEMENT = add_business_days(SETTLE, 1)    # agency bonds settle T+1
+    return _read_bonds(f"fhlb_peers_extended_{TRADE_DATE}.csv")

@@ -32,7 +32,7 @@ The curve, calibration and pricing code is written from scratch to show how each
 
 ## How it is checked
 
-- 215 tests, run on Python 3.10 and 3.13.
+- 217 tests, run on Python 3.10 and 3.13.
 - The OAS from the finite-difference solver and from a separate numerical integration agree to 0.001 bp after grid extrapolation.
 - The curve code reproduces Bloomberg's discount factors to 7.5 × 10⁻⁷ up to 20 years when given the same inputs.
 
@@ -42,8 +42,8 @@ Requires Python 3.10 or later.
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m pytest -m "not slow"   # 195 tests, under a minute
-python -m pytest                 # all 215 tests, about 3 minutes
+python -m pytest -m "not slow"   # 197 tests, under a minute
+python -m pytest                 # all 217 tests, about 3 minutes
 python run_all.py                # headline results, about 4 minutes
 python run_all.py --check        # recompute them and compare with results/
 python run_all.py --all          # every result and figure, about 35 minutes

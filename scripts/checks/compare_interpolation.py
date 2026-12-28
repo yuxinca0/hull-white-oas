@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 from scipy.interpolate import CubicSpline
 
-from hwoas.config import load_config
+from hwoas.config import CONFIG, TRADE_DATE
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.interpolation import TRInterpolator
 from hwoas.curve.sofr_curve import CurveInputs, formal_inputs
@@ -186,19 +186,16 @@ def plot(curves: dict[str, TRInterpolator], cutoff: float, trade_date: str, out_
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", type=Path, default=ROOT / "config.yaml")
     parser.add_argument("--cutoff", type=float, help="Linear/spline cutoff in years (overrides config)")
     parser.add_argument("--cutoffs", type=float, nargs="+",
                         help="Cutoff sensitivity only: compare method C at these cutoffs against the config cutoff")
     args = parser.parse_args()
 
-    cfg = load_config(args.config)
-    tag = cfg["trade_date"].strftime("%Y-%m-%d")
-    cutoff = args.cutoff if args.cutoff is not None else float(cfg["curve"]["cutoff_years"])
+    tag, base = str(TRADE_DATE), float(CONFIG["curve"]["cutoff_years"])
+    cutoff = args.cutoff if args.cutoff is not None else base
     inputs = formal_inputs()
 
     if args.cutoffs:
-        base = float(cfg["curve"]["cutoff_years"])
         table = cutoff_sensitivity(inputs, args.cutoffs, base)
         out_csv = RES / "cutoff_sensitivity.csv"
         out_csv.parent.mkdir(parents=True, exist_ok=True)

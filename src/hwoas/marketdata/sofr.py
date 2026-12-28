@@ -6,14 +6,15 @@ All rates are returned in decimals. File layouts are described in data/DATA_SOUR
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
 
 import openpyxl
 import pandas as pd
 
-RAW = Path(__file__).resolve().parents[3] / "data" / "raw"
+from hwoas.config import ROOT, TRADE_DATE
+from hwoas.dates import subtract_business_days
+
+RAW = ROOT / "data" / "raw"
 BLOOMBERG = RAW / "bloomberg"
-TRADE_DATE = "2026-11-23"
 
 MEMBERS = {
     "futures_ois": BLOOMBERG / f"s490_members_futures_ois_{TRADE_DATE}.xlsx",   # version B
@@ -23,7 +24,8 @@ STRIPPED = {
     "futures_ois": BLOOMBERG / f"icvs_s490_stripped_futures_ois_{TRADE_DATE}.csv",
     "ois": BLOOMBERG / f"icvs_s490_stripped_ois_default_{TRADE_DATE}.csv",
 }
-FIXINGS = BLOOMBERG / "sofr_fixings_2026-09-16_2026-11-20.csv"
+# from the start of the Sep26 contract to the last fixing published by the trade date
+FIXINGS = BLOOMBERG / f"sofr_fixings_2026-09-16_{subtract_business_days(TRADE_DATE, 1)}.csv"
 SR3 = BLOOMBERG / f"sr3_settlements_{TRADE_DATE}.csv"
 SWPM_1Y = BLOOMBERG / f"swpm_1y_cashflows_{TRADE_DATE}.csv"
 FOMC = RAW / "fed" / "fomc_decisions.csv"

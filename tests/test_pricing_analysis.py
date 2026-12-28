@@ -48,7 +48,7 @@ def test_fit_line_rejects_bad_input(x, y):
 
 @pytest.mark.bloomberg
 def test_history_agrees_with_valuation_date_prices():
-    h = pd.read_csv(pa.BLOOMBERG / "fhlb_bval_history_2026-10-30_2026-11-23.csv")
+    h = pd.read_csv(pa.BVAL_HISTORY)
     assert (h.groupby("name").size() == 16).all() and h["name"].nunique() == 6
     assert (h["bval_bid"] < h["bval_ask"]).all()
     h = h[h["date"] == "2026-11-23"].set_index("name")

@@ -28,12 +28,11 @@ from concurrent.futures import ProcessPoolExecutor
 
 import pandas as pd
 
-from hwoas.marketdata.sofr import BLOOMBERG
 from hwoas.model.calibration import coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.regression import fit_line
 from hwoas.numerics.roots import brent
-from hwoas.pricing.bonds import SETTLEMENT, load_extended_peers
+from hwoas.pricing.bonds import BVAL_HISTORY, SETTLEMENT, load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas
 from hwoas.pricing.risk import bond_risk, bumped_price
 from hwoas.study import AXES, RES, load_study
@@ -46,7 +45,7 @@ SIGMA_CASES = (1.0, 0.8, 1.2)
 
 def price_gap():
     """Daily BVAL mid of the target, the closest comparable and their difference."""
-    h = pd.read_csv(BLOOMBERG / "fhlb_bval_history_2026-10-30_2026-11-23.csv")
+    h = pd.read_csv(BVAL_HISTORY)
     h["mid"] = (h["bval_bid"] + h["bval_ask"]) / 2
     p = h.pivot(index="date", columns="name", values="mid")
     return pd.DataFrame({"target_mid": p["FHLB 5 09/28/29"], "closest_mid": p[CLOSEST],
