@@ -32,7 +32,7 @@ The curve, calibration and pricing code is written from scratch to show how each
 
 ## How it is checked
 
-- 218 tests, run on Python 3.10 and 3.13.
+- 220 tests, run on Python 3.10 and 3.13.
 - The OAS from the finite-difference solver and from a separate numerical integration agree to 0.001 bp after grid extrapolation.
 - The curve code reproduces Bloomberg's discount factors to 7.5 × 10⁻⁷ up to 20 years when given the same inputs.
 
@@ -42,11 +42,33 @@ Requires Python 3.10 or later.
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m pytest -m "not slow"   # 198 tests, under a minute
-python -m pytest                 # all 218 tests, about 2 minutes
+python -m pytest -m "not slow"   # 199 tests, under a minute
+python -m pytest                 # all 220 tests, about 2 minutes
 python run_all.py                # headline results, about 2 minutes
 python run_all.py --check        # recompute them and compare with results/
 python run_all.py --all          # every result and figure, about 20 minutes
+```
+
+Price a quote (about 15 seconds):
+
+```
+$ python scripts/price_bond.py --clean 99.38 --face 10
+
+FHLB 5 09/28/29    trade 2026-11-23, settle 2026-11-24
+
+Price      clean 99.3800   accrued 0.7778   dirty 100.1578
+           BVAL 99.273 / 99.488
+
+Spread     OAS 22.7 bp   Z-spread 69.3 bp   option cost 46.6 bp
+
+Risk       duration 1.66   convexity -51.1
+USD 10 mm  DV01 $1,665 per bp   vega -$753 per bp of vol
+
+Hedge      pay fixed: 1Y $4.8 mm   2Y $2.3 mm   3Y $2.6 mm
+
+Value      comparables imply OAS 30.1 bp, price 99.256
+           quote is rich: +0.124 in price, -7.4 bp in OAS
+           largest miss of the line on the comparables: 0.029
 ```
 
 ## Where to look
