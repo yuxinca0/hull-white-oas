@@ -28,7 +28,7 @@ This project values a callable agency bond, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, e
 3. **Price.** A Crank-Nicolson solver works backward from maturity and applies each call on its notice date, 5 business days before the call date.
 4. **OAS.** Brent's method finds the constant spread over SOFR that makes the model price equal the market price.
 
-The curve, calibration and pricing code is written from scratch to show how each step works. SciPy and closed-form formulas are used to check it.
+The curve, calibration and pricing code is written from scratch to show how each step works. Libraries provide only basic pieces: array operations, the normal distribution function and simple linear interpolation. The results are checked against SciPy, NumPy and closed-form formulas. A [table in the methodology](docs/methodology.md#numerical-methods-and-where-they-are) lists each numerical method, its file and its check.
 
 ## How it is checked
 

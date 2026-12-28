@@ -4,19 +4,40 @@
 
 Start with this table. Each row links to a section with the same eight parts: purpose, overview, data, specification, rationale, alternatives, assumptions and limitations, testing.
 
-| Component | What is done | Strongest check | Largest limitation |
+| Component | What is done | Strongest check | Main limitation, with its effect on the OAS where measured |
 |---|---|---|---|
-| [Curve: bootstrap](#12-bootstrap) | 25 SOFR OIS quotes solved together by Newton's method; short-end forwards step only on FOMC days | Same method reproduces Bloomberg's discount factors to $7.5 \times 10^{-7}$ up to 20Y | A 1 bp error in every quote can move a single forward by up to 14.7 bp |
-| [Curve: interpolation](#13-interpolation) | $TR(0,T)$ linear up to 3Y, cubic spline beyond | Four variants compared; every curve reprices its inputs | The 3Y cutoff is a judgment |
-| [Hull-White calibration](#part-ii-hull-white-model-and-calibration) | $a$ = 0.0854 from 12 swaptions near the bond, then $\sigma$ = 131.46 bp from the 8 co-terminal swaptions | Known parameters recovered; $a$ stays in 0.079–0.092 when one expiry or tenor is left out | At-the-money vols only; the call strike is 50 to 66 bp out of the money |
-| [PDE solver](#crank-nicolson-pde-solver) | Crank-Nicolson with cell averaging and Rannacher steps | OAS of 22.6886 bp from the PDE extrapolated to zero grid size and from quadrature | Both methods share the curve, the parameters and the one-factor model |
-| [Call decision](#call-decision-and-notice-period) | Decided on the notice date, 5 business days before the call date | One call date with notice agrees with a closed form to $1.4 \times 10^{-5}$ per 100 | The issuer is assumed to call optimally; half of the calls missed would add 8.5 bp |
-| [OAS definition](#oas-definition-benchmark-and-spread-decomposition), [root finding](#oas-root-finding) | Constant spread over the SOFR short rate, solved by Brent's method | Z-spread and OAS agree with SciPy's root finder | Curve and bond prices are not from the same moment (up to 3 bp); not yet compared with Bloomberg's OAS |
+| [Curve: bootstrap](#12-bootstrap) | 25 SOFR OIS quotes solved together by Newton's method; short-end forwards step only on FOMC days | Same method reproduces Bloomberg's discount factors to $7.5 \times 10^{-7}$ up to 20Y | Single short-end forwards are noisy: a 1 bp error in every quote can move one by up to 14.7 bp. The discount factors that price the bond are not amplified this way; replacing two of the quotes moves the OAS by less than 0.01 bp |
+| [Curve: interpolation](#13-interpolation) | $TR(0,T)$ linear up to 3Y, cubic spline beyond | Four variants compared; every curve reprices its inputs | The 3Y cutoff is a judgment; cutoffs from 18M to 5Y move the OAS by at most 0.12 bp |
+| [Hull-White calibration](#part-ii-hull-white-model-and-calibration) | $a$ = 0.0854 from 12 swaptions near the bond, then $\sigma$ = 131.46 bp from the 8 co-terminal swaptions | Known parameters recovered; $a$ stays in 0.079–0.092 when one expiry or tenor is left out | At-the-money vols only, while the call strike is 50 to 66 bp out of the money. A 1 bp change in all vols moves the OAS by 0.50 bp; skew sizes from other dates imply +0.8 to −4 bp |
+| [PDE solver](#crank-nicolson-pde-solver) | Crank-Nicolson with cell averaging and Rannacher steps | OAS of 22.6886 bp from the PDE extrapolated to zero grid size and from quadrature | Both methods share the curve, the parameters and the one-factor model, so their agreement does not test the model. A second factor lowers the OAS by 0.3 to 0.5 bp |
+| [Call decision](#call-decision-and-notice-period) | Decided on the notice date, 5 business days before the call date | One call date with notice agrees with a closed form to $1.4 \times 10^{-5}$ per 100 | The issuer is assumed to call optimally; missing half of the optimal calls would add 8.5 bp |
+| [OAS definition](#oas-definition-benchmark-and-spread-decomposition), [root finding](#oas-root-finding) | Constant spread over the SOFR short rate, solved by Brent's method | Z-spread and OAS agree with SciPy's root finder | Curve and bond prices are not from the same moment; the 3PM curve raises the OAS by 3.0 bp. Not yet compared with Bloomberg's OAS |
 | [Duration](#duration-street-convention-vs-model), [checks](#duration-and-hedge-checks) | Effective duration 1.66 years against 2.60 by yield to worst | Slope of actual on predicted daily price changes 0.93 (standard error 0.15) | 15 daily changes of evaluated prices |
 | [Peers](#peer-relative-value), [relative value and hedge](#investor-analysis-ranking-relative-value-and-hedge) | OAS of four FHLB callables; hedge with 1Y, 2Y and 3Y swaps | The bond has the lowest OAS in every case tested | Four bonds on one date; bid–ask ranges overlap |
 | [Price from comparable bonds](#pricing-from-comparable-bonds), [checks](#checks-of-the-price-from-comparables) | Line of OAS on moneyness through five bonds: 99.26 against a market mid of 99.38 | Leave-one-out errors inside half the bid–ask spread for all five bonds on 11/23, for 70 of 80 over 16 dates | All prices are BVAL evaluations, not trades |
 
 **Status.** Parts I to III are implemented. A lattice (tree) and Monte Carlo pricing are not implemented, and Part IV (agency MBS) is not written.
+
+## Numerical methods and where they are
+
+The twelve methods below are written in this project. The library routines in the last column serve as test benchmarks.
+
+| Method | Used for | Code | Checked against |
+|---|---|---|---|
+| LU factorization with partial pivoting | Newton and Gauss-Newton steps, least squares, hedge notionals | [`numerics/linalg.py`](../src/hwoas/numerics/linalg.py) | `numpy.linalg.solve` |
+| Tridiagonal LU | Each PDE time step; cubic spline coefficients | [`numerics/linalg.py`](../src/hwoas/numerics/linalg.py) | `numpy.linalg.solve` |
+| Newton's method, one variable | Critical rate in Jamshidian's formula | [`numerics/roots.py`](../src/hwoas/numerics/roots.py) | Indirectly: swaption price against `scipy.integrate.quad` |
+| Brent's method | OAS, Z-spread, bond yields | [`numerics/roots.py`](../src/hwoas/numerics/roots.py) | `scipy.optimize.brentq` |
+| B-splines, linear and cubic | Curve interpolation | [`numerics/bspline.py`](../src/hwoas/numerics/bspline.py) | SciPy `make_interp_spline`, `BSpline`, `CubicSpline`; `numpy.interp` |
+| Least-squares line | Price from comparable bonds | [`numerics/regression.py`](../src/hwoas/numerics/regression.py) | `numpy.polyfit` |
+| Newton's method, several variables | Curve bootstrap: 25 quotes at once | [`curve/bootstrap.py`](../src/hwoas/curve/bootstrap.py) | `scipy.optimize.root`; Bloomberg discount factors |
+| Gauss-Newton | Calibration of $a$ and $\sigma$ | [`model/calibration.py`](../src/hwoas/model/calibration.py) | `scipy.optimize.least_squares`; known parameters recovered |
+| Bilinear interpolation | Swaption volatilities between quoted points | [`marketdata/vols.py`](../src/hwoas/marketdata/vols.py) | Quoted values returned at the grid points only |
+| Crank-Nicolson finite differences | Price of the callable bond | [`pricing/pde.py`](../src/hwoas/pricing/pde.py) | Closed forms; the quadrature below |
+| Trapezoidal rule | Second price of the callable bond, by backward induction (check only) | [`pricing/quadrature.py`](../src/hwoas/pricing/quadrature.py) | The PDE; discounted cash flows without the call |
+| Cholesky factorization | Two-factor model and quadrature (check only) | [`model/gaussian.py`](../src/hwoas/model/gaussian.py) | `numpy.linalg.cholesky` |
+
+Two library routines are called directly by the code in `src/hwoas/`: `scipy.special.ndtr` (normal distribution function, in the option formulas) and `numpy.interp` (linear interpolation, in the cell averaging of the PDE and in the key-rate bumps). NumPy is used for array operations throughout.
 
 ---
 
@@ -1570,6 +1591,7 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-28 | Opening tables | New table of numerical methods with their files and checks. "Largest limitation" is now "Main limitation" and states the effect on the OAS where measured. No code or number changes | The code of the general numerical tools was not referenced; the limitations had not been ranked |
 | 2026-12-28 | Repository | Checks moved to `scripts/checks/`; paths, dates and the calibrated model shared by the scripts moved to `src/hwoas/study.py`; new `run_all.py`; `slow` and `bloomberg` test markers; ruff in CI. Terminal screenshots, old web pages, their images and three slide figures removed. Overview now marks the tree, Monte Carlo and Part IV as not implemented. Entries below keep the file paths of their date. No production number changes | One command to rebuild and check the results; no duplicated set-up code; no outdated numbers in the repository |
 | 2026-12-26 | III Sources (call decision, OAS, root finding, duration) | Added Kalotay, Williams and Fabozzi (1993, pp. 37–46 read, pp. 35–36 in part), Brent (1971, abstract) and Sarkar and Hong (2004, abstract). New limitation: the refinancing-cost rule leaves out the cost of refinancing at maturity. No code or number changes | These sources were open items; the first supports the lower-bound statement, the call rule and the OAS and duration formulas |
 | 2026-12-26 | III Duration, hedge, pricing from comparables | New sections "Duration and hedge checks" and "Checks of the price from comparables". New `scripts/hedge_checks.py`, `scripts/comparables_checks.py`, `tests/test_hedge_checks.py`, `tests/test_comparables_checks.py` and results `duration_*.csv` (two), `hedge_*.csv` (four), `comparables_*.csv` (four). No production number changes | The duration and the hedge had never been compared with real price or curve changes, and the line on moneyness rested on one date. Findings: model duration explains daily price changes (slope 0.93 ± 0.15), the duration without the call does not (0.53 ± 0.10); three swaps leave 0.1% of the daily risk; moneyness beats duration on all 16 dates; the 0.12 gap to BVAL appeared on 11/23 and is not caused by the assumptions tested |
