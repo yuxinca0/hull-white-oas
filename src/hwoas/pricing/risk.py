@@ -18,7 +18,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import ArrayLike
 
+from hwoas.curve.base import DiscountCurve
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.linalg import lu_factor, lu_solve
 from hwoas.pricing.bonds import CallableBond
@@ -44,10 +46,10 @@ def effective_convexity(down: float, base: float, up: float, bp: float) -> float
 class BumpedCurve:
     """Curve with zero rates raised by bp * w(t); w = 1 (key None) or the triangular weight of one key tenor."""
 
-    def __init__(self, base, bp: float, key: float | None = None):
+    def __init__(self, base: DiscountCurve, bp: float, key: float | None = None) -> None:
         self.base, self.d, self.key = base, bp / 1e4, key
 
-    def df(self, t):
+    def df(self, t: ArrayLike) -> np.ndarray:
         t = np.asarray(t, dtype=float)
         w = 1.0 if self.key is None else np.interp(t, KEYS, [float(k == self.key) for k in KEYS])
         return self.base.df(t) * np.exp(-self.d * w * t)
@@ -75,7 +77,7 @@ def bond_risk(model: HullWhite, bond: CallableBond, spread: float, callable_: bo
     return BondRisk(base, effective_duration(down, base, up, bp), effective_convexity(down, base, up, bp), dv01(down, up, bp))
 
 
-def key_rate_dv01s(price: Callable[..., float], curve, bp: float = 10.0) -> np.ndarray:
+def key_rate_dv01s(price: Callable[[DiscountCurve], float], curve: DiscountCurve, bp: float = 10.0) -> np.ndarray:
     """DV01 to each key tenor of anything that `price(curve)` can value."""
     return np.array([dv01(price(BumpedCurve(curve, -bp, k)), price(BumpedCurve(curve, bp, k)), bp) for k in KEYS])
 
@@ -94,16 +96,16 @@ class ParSwap:
     rate: float
 
     @classmethod
-    def at_par(cls, curve, years: float) -> ParSwap:
+    def at_par(cls, curve: DiscountCurve, years: float) -> ParSwap:
         t = np.arange(1, int(years) + 1)
         return cls(int(years), float((1 - curve.df(years)) / curve.df(t).sum()))
 
-    def fixed_leg(self, curve) -> float:
+    def fixed_leg(self, curve: DiscountCurve) -> float:
         """Fixed coupons plus 100 at maturity. Its DV01 is what the payer of fixed gains per +1 bp."""
         t = np.arange(1, self.years + 1)
         return 100 * float(self.rate * curve.df(t).sum() + curve.df(self.years))
 
-    def pay_fixed_value(self, curve) -> float:
+    def pay_fixed_value(self, curve: DiscountCurve) -> float:
         return 100 - self.fixed_leg(curve)
 
 

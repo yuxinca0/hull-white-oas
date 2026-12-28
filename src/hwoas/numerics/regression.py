@@ -1,11 +1,14 @@
 """Linear least squares."""
 
+from __future__ import annotations
+
 import numpy as np
+from numpy.typing import ArrayLike
 
 from hwoas.numerics.linalg import lu_factor, lu_solve
 
 
-def fit_line(x, y):
+def fit_line(x: ArrayLike, y: ArrayLike) -> tuple[float, float]:
     """Least-squares line y = b0 + b1 x.
 
     Solves the normal equations X'X b = X'y by LU, with X = [1, x - mean(x)]; centring x makes X'X

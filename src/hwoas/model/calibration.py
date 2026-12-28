@@ -13,12 +13,16 @@ Both minimize sum_i (s_model_i - s_N_i)^2 by Gauss-Newton with central-differenc
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import Protocol
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from hwoas.config import TRADE_DATE
+from hwoas.curve.base import DiscountCurve
 from hwoas.curve.sofr_curve import year
 from hwoas.dates import act360, add_months, modified_following
 from hwoas.marketdata.vols import atm_normal_vol, label_months
@@ -29,6 +33,14 @@ A_EXPIRIES = ("9M", "1Y", "2Y", "3Y")    # VCUB rows used to estimate a
 A_TENORS = (1, 2, 3)                     # VCUB columns (years) used to estimate a
 
 
+class SwaptionModel(Protocol):
+    """What the calibration needs from a model: HullWhite, or GaussianModel for the alternatives."""
+
+    def P0(self, t: ArrayLike) -> np.ndarray: ...
+
+    def swaption(self, expiry: float, pay_times: np.ndarray, taus: np.ndarray, strike: float, payer: bool = True) -> float: ...
+
+
 @dataclass
 class Swaption:
     label: str
@@ -37,10 +49,10 @@ class Swaption:
     taus: np.ndarray       # fixed-leg accruals (ACT/360)
     market_vol: float      # ATM normal vol, decimal
 
-    def annuity(self, model):
+    def annuity(self, model: SwaptionModel) -> float:
         return float(self.taus @ model.P0(self.pay_times))
 
-    def forward_rate(self, model):
+    def forward_rate(self, model: SwaptionModel) -> float:
         return float((model.P0(self.expiry) - model.P0(self.pay_times[-1])) / self.annuity(model))
 
 
@@ -63,7 +75,7 @@ def coterminal_swaptions(call_dates: list[date], end: date) -> list[Swaption]:
     return out
 
 
-def vcub_swaptions(expiries=A_EXPIRIES, tenors=A_TENORS) -> list[Swaption]:
+def vcub_swaptions(expiries: Sequence[str] = A_EXPIRIES, tenors: Sequence[int] = A_TENORS) -> list[Swaption]:
     """One swaption per VCUB cell: annual fixed leg, Modified Following, vol as quoted."""
     out = []
     for e in expiries:
@@ -78,33 +90,39 @@ def vcub_swaptions(expiries=A_EXPIRIES, tenors=A_TENORS) -> list[Swaption]:
     return out
 
 
-def model_normal_vol(model: HullWhite, sw: Swaption) -> float:
+def model_normal_vol(model: SwaptionModel, sw: Swaption) -> float:
     K = sw.forward_rate(model)
     price = model.swaption(sw.expiry, sw.pay_times, sw.taus, K, payer=True)
     return price / (sw.annuity(model) * np.sqrt(sw.expiry / (2 * np.pi)))
 
 
+class _VolFit:
+    """Fit quality shared by the two calibration steps; subclasses hold `swaptions` and `model_vols`."""
+    swaptions: list[Swaption]
+    model_vols: np.ndarray
+
+    @property
+    def market_vols(self) -> np.ndarray:
+        return np.array([s.market_vol for s in self.swaptions])
+
+    @property
+    def rmse_bp(self) -> float:
+        return float(1e4 * np.sqrt(np.mean((self.model_vols - self.market_vols) ** 2)))
+
+
 @dataclass
-class Calibration:
+class Calibration(_VolFit):
     sigma: float
     a: float
-    swaptions: list
+    swaptions: list[Swaption]
     model_vols: np.ndarray
     iterations: int
     a_fit: MeanReversionFit | None = None      # step 1 (set by `calibrate`)
 
-    @property
-    def market_vols(self):
-        return np.array([s.market_vol for s in self.swaptions])
 
-    @property
-    def rmse_bp(self):
-        return float(1e4 * np.sqrt(np.mean((self.model_vols - self.market_vols) ** 2)))
-
-
-def calibrate_sigma(curve, a: float, swaptions: list[Swaption], sigma0: float = 0.01,
+def calibrate_sigma(curve: DiscountCurve, a: float, swaptions: list[Swaption], sigma0: float = 0.01,
                     tol: float = 1e-9, max_iter: int = 30) -> Calibration:
-    def resid(s):
+    def resid(s: float) -> np.ndarray:
         m = HullWhite(curve, a, s)
         return np.array([model_normal_vol(m, sw) for sw in swaptions]) - np.array([sw.market_vol for sw in swaptions])
 
@@ -122,23 +140,15 @@ def calibrate_sigma(curve, a: float, swaptions: list[Swaption], sigma0: float = 
 
 
 @dataclass
-class MeanReversionFit:
+class MeanReversionFit(_VolFit):
     a: float
     sigmas: np.ndarray          # one per expiry (or a single one)
-    swaptions: list
+    swaptions: list[Swaption]
     model_vols: np.ndarray
     iterations: int
 
-    @property
-    def market_vols(self):
-        return np.array([s.market_vol for s in self.swaptions])
 
-    @property
-    def rmse_bp(self):
-        return float(1e4 * np.sqrt(np.mean((self.model_vols - self.market_vols) ** 2)))
-
-
-def calibrate_mean_reversion(curve, swaptions: list[Swaption], sigma_by_expiry: bool = True, a0: float = 0.03,
+def calibrate_mean_reversion(curve: DiscountCurve, swaptions: list[Swaption], sigma_by_expiry: bool = True, a0: float = 0.03,
                              sigma0: float = 0.01, tol: float = 1e-8, max_iter: int = 50) -> MeanReversionFit:
     """Least-squares fit of a together with one sigma per expiry (or a single sigma if sigma_by_expiry is False).
 
@@ -153,7 +163,7 @@ def calibrate_mean_reversion(curve, swaptions: list[Swaption], sigma_by_expiry: 
     else:
         group = np.zeros(len(swaptions), dtype=int)
 
-    def resid(p):
+    def resid(p: np.ndarray) -> np.ndarray:
         models = [HullWhite(curve, p[0], s) for s in p[1:]]
         return np.array([model_normal_vol(models[g], sw) for g, sw in zip(group, swaptions)]) - market
 
@@ -179,7 +189,7 @@ def calibrate_mean_reversion(curve, swaptions: list[Swaption], sigma_by_expiry: 
     raise RuntimeError("mean reversion calibration did not converge")
 
 
-def calibrate(curve, call_dates: list[date], end: date) -> Calibration:
+def calibrate(curve: DiscountCurve, call_dates: list[date], end: date) -> Calibration:
     """Production calibration: a from the 12 VCUB swaptions, then sigma from the co-terminal swaptions."""
     fit = calibrate_mean_reversion(curve, vcub_swaptions())
     return replace(calibrate_sigma(curve, fit.a, coterminal_swaptions(call_dates, end)), a_fit=fit)

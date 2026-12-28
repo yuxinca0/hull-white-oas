@@ -12,11 +12,13 @@ If a full step increases max|F|, the step is halved (up to 30 times).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
+from numpy.typing import ArrayLike
 
-from hwoas.curve.instruments import LinearConstraint
+from hwoas.curve.instruments import Instrument, LinearConstraint
 from hwoas.curve.interpolation import TRInterpolator
 from hwoas.numerics.linalg import lu_factor, lu_solve
 
@@ -26,8 +28,8 @@ class BootstrapResult:
     """Solved curve and the solver's diagnostics."""
 
     curve: TRInterpolator
-    instruments: list
-    constraints: list
+    instruments: list[Instrument]
+    constraints: list[LinearConstraint]
     iterations: int
     history: list[float]          # max|F| before each Newton step, then at the solution
     residuals: np.ndarray         # F at the solution (instruments first, then constraints)
@@ -42,14 +44,14 @@ class BootstrapResult:
     def tr_knots(self) -> np.ndarray:
         return self.curve.TR
 
-    def df(self, t):
+    def df(self, t: ArrayLike) -> np.ndarray:
         return np.exp(-self.curve.tr(t))
 
-    def zero(self, t):
+    def zero(self, t: ArrayLike) -> np.ndarray:
         t = np.asarray(t, dtype=float)
         return self.curve.tr(t) / t
 
-    def forward(self, t):
+    def forward(self, t: ArrayLike) -> np.ndarray:
         return self.curve.forward(t)
 
     def quote_sensitivity(self) -> np.ndarray:
@@ -62,7 +64,9 @@ class BootstrapResult:
         return lu_solve(self._lu, np.eye(n)[:, :m])
 
 
-def _residuals_and_jacobian(x, T, instruments, constraints, interpolator, cutoff, need_jacobian=True):
+def _residuals_and_jacobian(x: np.ndarray, T: np.ndarray, instruments: Sequence[Instrument], constraints: Sequence[LinearConstraint],
+                            interpolator: type[TRInterpolator], cutoff: float | None, need_jacobian: bool = True,
+                            ) -> tuple[TRInterpolator, np.ndarray, np.ndarray | None]:
     curve = interpolator(T, x, cutoff)
     rows = list(instruments) + list(constraints)
     all_times = np.unique(np.concatenate([r.times for r in rows]))
@@ -85,8 +89,9 @@ def _residuals_and_jacobian(x, T, instruments, constraints, interpolator, cutoff
     return curve, F, J
 
 
-def bootstrap(instruments, knots, constraints=(), interpolator=TRInterpolator, cutoff=None,
-              x0=None, tol: float = 1e-13, max_iter: int = 50) -> BootstrapResult:
+def bootstrap(instruments: Sequence[Instrument], knots: ArrayLike, constraints: Sequence[LinearConstraint] = (),
+              interpolator: type[TRInterpolator] = TRInterpolator, cutoff: float | None = None,
+              x0: ArrayLike | None = None, tol: float = 1e-13, max_iter: int = 50) -> BootstrapResult:
     """Fit TR at the knots so that every instrument reprices to its quote.
 
     Parameters

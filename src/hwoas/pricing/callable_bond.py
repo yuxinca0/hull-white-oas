@@ -7,12 +7,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from hwoas.curve.sofr_curve import year
+from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.roots import brent
 from hwoas.pricing.bonds import SETTLEMENT, CallableBond
-from hwoas.pricing.pde import Grid, cashflow, issuer_call, issuer_call_notice, solve
+from hwoas.pricing.pde import Event, Grid, cashflow, issuer_call, issuer_call_notice, solve
 
 
-def bond_events(model, bond: CallableBond, spread: float, callable_: bool = True):
+def bond_events(model: HullWhite, bond: CallableBond, spread: float, callable_: bool = True) -> list[Event]:
     """PDE events of the bond. With notice_days > 0 the call decision is taken on the notice date, against
     the redemption amount discounted from the call date at the model rate plus `spread`."""
     dates, amounts = bond.cashflows()
@@ -36,7 +37,7 @@ def bond_events(model, bond: CallableBond, spread: float, callable_: bool = True
     return events
 
 
-def model_dirty_price(model, bond: CallableBond, spread: float = 0.0, callable_: bool = True,
+def model_dirty_price(model: HullWhite, bond: CallableBond, spread: float = 0.0, callable_: bool = True,
                       grid: Grid = Grid()) -> float:
     """Dirty price per 100 on the settlement date: PDE value at t = 0, carried to settlement."""
     pv0 = solve(model, bond_events(model, bond, spread, callable_), spread, grid)
@@ -59,14 +60,14 @@ class OASResult:
 XTOL = 1e-12      # Brent tolerance on the spread (decimal), i.e. 1e-8 bp
 
 
-def solve_oas(model, bond: CallableBond, clean: float, grid: Grid = Grid()) -> OASResult:
+def solve_oas(model: HullWhite, bond: CallableBond, clean: float, grid: Grid = Grid()) -> OASResult:
     target = market_dirty_price(bond, clean)
     s = brent(lambda s: model_dirty_price(model, bond, s, True, grid) - target, -0.02, 0.05, xtol=XTOL)
     bullet = model_dirty_price(model, bond, s, False, grid)
     return OASResult(1e4 * s, clean, target, bullet, bullet - target)
 
 
-def solve_z_spread(model, bond: CallableBond, clean: float) -> float:
+def solve_z_spread(model: HullWhite, bond: CallableBond, clean: float) -> float:
     """Z-spread in bp: the constant spread s (continuous, ACT/365) over the curve at which the cash flows to maturity,
     discounted at P(0,t) e^{-s t} and carried to settlement by 1 / P(0, t_settle), equal the market dirty price.
     Uses only the discount curve of `model`."""

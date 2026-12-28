@@ -29,7 +29,7 @@ N_NODES = {1: 1601, 2: 101}        # nodes per factor
 class QuadraturePricer:
     """Nodes and transition weights do not depend on the spread, so they are built once."""
 
-    def __init__(self, model: GaussianModel, bond: CallableBond, n: int | None = None):
+    def __init__(self, model: GaussianModel, bond: CallableBond, n: int | None = None) -> None:
         if bond.notice_days == 0 or bond.call_threshold:
             raise ValueError("needs a notice period and no call threshold")
         self.model, self.dim = model, len(model.a)
@@ -64,7 +64,10 @@ class QuadraturePricer:
     def dirty_price(self, spread: float, callable_: bool = True) -> float:
         """Dirty price per 100 on the settlement date."""
         m, V = self.model, None
-        D = lambda t, T, x: m.zcb(t, T, x) * np.exp(-spread * (T - t))
+
+        def D(t: float, T: float, x: np.ndarray) -> np.ndarray:
+            return m.zcb(t, T, x) * np.exp(-spread * (T - t))
+
         for k in range(len(self.notice) - 1, -2, -1):
             t, x = (self.notice[k], self.x[k]) if k >= 0 else (0.0, np.zeros((1, self.dim)))
             t_next = self.notice[k + 1] if k + 1 < len(self.notice) else np.inf
@@ -80,7 +83,7 @@ class QuadraturePricer:
         return float(V[0] / m.P0(year(SETTLEMENT)))
 
 
-def solve_oas_quadrature(model: GaussianModel, bond: CallableBond, clean: float, n: int | None = None):
+def solve_oas_quadrature(model: GaussianModel, bond: CallableBond, clean: float, n: int | None = None) -> tuple[float, float]:
     """(OAS in bp, option value per 100) at a clean price."""
     pricer, target = QuadraturePricer(model, bond, n), market_dirty_price(bond, clean)
     s = brent(lambda s: pricer.dirty_price(s) - target, -0.02, 0.05, xtol=1e-10)

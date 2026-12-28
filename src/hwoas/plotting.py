@@ -4,8 +4,15 @@ Model curve: dark blue solid. Benchmark or alternative: light gray dashed.
 Knots and problems: red.
 """
 
+from __future__ import annotations
+
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
 
 COLORS = {
     "model": "#1f4e9c",
@@ -40,7 +47,7 @@ RC = {
 
 
 @contextmanager
-def figure(**kwargs):
+def figure(**kwargs: Any) -> Iterator[Figure]:
     """Create a figure in the project style; settings apply only inside the block."""
     import matplotlib
 
@@ -55,6 +62,6 @@ def figure(**kwargs):
             plt.close(fig)
 
 
-def save(fig, path: Path) -> None:
+def save(fig: Figure, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path)

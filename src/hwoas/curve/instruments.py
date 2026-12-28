@@ -8,8 +8,21 @@ bootstrap builds the analytic Jacobian.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
+from typing import Protocol
 
 import numpy as np
+
+
+class Instrument(Protocol):
+    """What the bootstrap needs from a quoted instrument."""
+    label: str
+    quote: float
+    times: np.ndarray          # times of the discount factors it depends on
+
+    def rate(self, P: np.ndarray) -> float: ...
+
+    def rate_grad(self, P: np.ndarray) -> np.ndarray: ...
 
 
 @dataclass
@@ -23,6 +36,7 @@ class SOFRFuture:
 
     quote : 100 - price - convexity adjustment, as a decimal.
     accrual : year fraction of the whole period (days / 360 for SR3).
+    end_date, convexity : last date of the period and the convexity adjustment (information only).
     """
 
     label: str
@@ -31,9 +45,11 @@ class SOFRFuture:
     accrual: float
     quote: float
     realized_growth: float = 1.0
+    end_date: date | None = None
+    convexity: float = 0.0
     times: np.ndarray = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.start <= 0:
             self.times = np.array([self.end])
         else:
@@ -41,12 +57,12 @@ class SOFRFuture:
                 raise ValueError("realized_growth applies only to a contract already fixing")
             self.times = np.array([self.start, self.end])
 
-    def rate(self, P):
+    def rate(self, P: np.ndarray) -> float:
         if self.start <= 0:
             return (self.realized_growth / P[0] - 1.0) / self.accrual
         return (P[0] / P[1] - 1.0) / self.accrual
 
-    def rate_grad(self, P):
+    def rate_grad(self, P: np.ndarray) -> np.ndarray:
         if self.start <= 0:
             return np.array([-self.realized_growth / P[0] ** 2]) / self.accrual
         return np.array([1.0 / P[1], -P[0] / P[1] ** 2]) / self.accrual
@@ -62,6 +78,7 @@ class OISSwap:
 
     starts, ends, pays : accrual start, accrual end and payment time of each period.
     taus : fixed-leg year fractions (ACT/360).
+    end_date : last accrual date, where the curve has its knot.
     """
 
     label: str
@@ -70,25 +87,26 @@ class OISSwap:
     pays: np.ndarray
     taus: np.ndarray
     quote: float
+    end_date: date | None = None
     times: np.ndarray = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.starts, self.ends, self.pays, self.taus = (
             np.asarray(a, dtype=float) for a in (self.starts, self.ends, self.pays, self.taus))
         self.times, inv = np.unique(np.r_[self.starts, self.ends, self.pays], return_inverse=True)
         k = len(self.starts)
         self._s, self._e, self._p = inv[:k], inv[k:2 * k], inv[2 * k:]
 
-    def _legs(self, P):
+    def _legs(self, P: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float, float]:
         Ps, Pe, Pp = P[self._s], P[self._e], P[self._p]
         growth = Ps / Pe - 1.0
         return Ps, Pe, Pp, growth, growth @ Pp, self.taus @ Pp
 
-    def rate(self, P):
+    def rate(self, P: np.ndarray) -> float:
         *_, flt, ann = self._legs(P)
         return flt / ann
 
-    def rate_grad(self, P):
+    def rate_grad(self, P: np.ndarray) -> np.ndarray:
         Ps, Pe, Pp, growth, flt, ann = self._legs(P)
         R = flt / ann
         g = np.zeros(len(self.times))
@@ -110,7 +128,7 @@ class LinearConstraint:
     coeffs: np.ndarray
     target: float = 0.0
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.times = np.asarray(self.times, dtype=float)
         self.coeffs = np.asarray(self.coeffs, dtype=float)
 

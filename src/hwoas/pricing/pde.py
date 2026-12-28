@@ -30,7 +30,10 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy.linalg import solve_banded
+
+from hwoas.model.hull_white import HullWhite
 
 
 @dataclass
@@ -47,7 +50,7 @@ def cashflow(t: float, amount: float) -> Event:
     return Event(t, lambda V, x: V + amount)
 
 
-def _call_rule(V, called, threshold):
+def _call_rule(V: np.ndarray, called: ArrayLike, threshold: float) -> np.ndarray:
     """Called where V exceeds `called` by more than `threshold` (0: V = min(V, called))."""
     return np.where(V > called + threshold, called, V)
 
@@ -59,13 +62,13 @@ def issuer_call(t: float, strike: float, coupon: float = 0.0, threshold: float =
                  called=lambda x: np.full_like(x, strike))
 
 
-def issuer_call_notice(t_notice: float, t_call: float, redemption: float, model, spread: float,
+def issuer_call_notice(t_notice: float, t_call: float, redemption: float, model: HullWhite, spread: float,
                        threshold: float = 0.0) -> Event:
     """Issuer decides at t_notice whether to redeem at t_call: V = min(V, redemption * D(x)), with
     D(x) = P(t_notice, t_call | x) exp(-spread (t_call - t_notice)). `redemption` is everything a called
     bond pays on t_call (call price plus coupon or accrued interest); V already holds that date's coupon.
     With a `threshold`, the issuer redeems only when that saves more than `threshold`."""
-    def called(x):
+    def called(x: np.ndarray) -> np.ndarray:
         return redemption * model.zcb(t_notice, t_call, x) * np.exp(-spread * (t_call - t_notice))
 
     return Event(t_notice, lambda V, x: _call_rule(V, called(x), threshold), kink=True, called=called)
@@ -87,13 +90,13 @@ class Grid:
 @dataclass(frozen=True)
 class _ThetaScheme:
     """One step backward in time: (I - theta dt A) V(t_lo) = (I + (1 - theta) dt A) V(t_hi), A tridiagonal."""
-    model: object
+    model: HullWhite
     x: np.ndarray
     spread: float
     exact_forward: bool
     edges: Callable[[float, np.ndarray], np.ndarray] | None
 
-    def coefficients(self, t_hi: float, t_lo: float):
+    def coefficients(self, t_hi: float, t_lo: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Sub-diagonal, diagonal and super-diagonal of A at the interior nodes."""
         model, xi, dx = self.model, self.x[1:-1], self.x[1] - self.x[0]
         mid = 0.5 * (t_hi + t_lo)
@@ -154,7 +157,7 @@ def _step_times(t_hi: float, t_lo: float, dt_max: float) -> np.ndarray:
     return np.linspace(t_hi, t_lo, n + 1)
 
 
-def solve(model, events: list[Event], spread: float = 0.0, grid: Grid = Grid(),
+def solve(model: HullWhite, events: list[Event], spread: float = 0.0, grid: Grid = Grid(),
           edges: Callable[[float, np.ndarray], np.ndarray] | None = None,
           observe: Callable[[float, np.ndarray, np.ndarray, Event | None], None] | None = None) -> float:
     """Value at t = 0, x = 0 of the claim defined by `events` (zero after the last event).

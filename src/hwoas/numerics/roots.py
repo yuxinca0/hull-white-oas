@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 
-def newton_1d(f, df, x0: float, tol: float = 1e-14, max_iter: int = 50) -> float:
+
+def newton_1d(f: Callable[[float], float], df: Callable[[float], float], x0: float, tol: float = 1e-14, max_iter: int = 50) -> float:
     """Newton's method x <- x - f(x)/f'(x); stops when |step| <= tol * (1 + |x|)."""
     x = float(x0)
     for _ in range(max_iter):
@@ -20,7 +22,7 @@ def newton_1d(f, df, x0: float, tol: float = 1e-14, max_iter: int = 50) -> float
 _RTOL = 4 * 2.220446049250313e-16
 
 
-def brent(f, lo: float, hi: float, xtol: float = 1e-12, max_iter: int = 100) -> float:
+def brent(f: Callable[[float], float], lo: float, hi: float, xtol: float = 1e-12, max_iter: int = 100) -> float:
     """Root of f on a bracket [lo, hi] by Brent's method (Brent 1973, the zeroin algorithm).
 
     Each step tries inverse quadratic interpolation (secant when only two points are

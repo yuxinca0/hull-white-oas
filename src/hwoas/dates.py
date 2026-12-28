@@ -119,7 +119,7 @@ def act365(d0: date, d1: date) -> float:
     return (d1 - d0).days / 365.0
 
 
-def swap_schedule(effective: date, n: int, unit: str, pay_delay: int = 2):
+def swap_schedule(effective: date, n: int, unit: str, pay_delay: int = 2) -> list[tuple[date, date, date]]:
     """Annual SOFR OIS schedule, rolled backward from maturity (short stub at the front).
 
     Accrual dates are Modified Following adjusted; the effective date is not adjusted.

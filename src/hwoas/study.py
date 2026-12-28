@@ -11,7 +11,7 @@ from datetime import date
 import pandas as pd
 
 from hwoas.config import CONFIG, ROOT, TRADE_DATE, fill_path
-from hwoas.curve.bootstrap import bootstrap
+from hwoas.curve.bootstrap import BootstrapResult, bootstrap
 from hwoas.curve.sofr_curve import CurveInputs, formal_inputs
 from hwoas.model.calibration import Calibration, calibrate
 from hwoas.model.hull_white import HullWhite
@@ -29,9 +29,9 @@ AXES = ("moneyness_bp", "effective_duration")        # axes of the line through 
 @dataclass(frozen=True)
 class Study:
     inputs: CurveInputs
-    curve: object
+    curve: BootstrapResult
     cal: Calibration
-    prices: dict                                     # FHLB 5 09/28/29: hp_mid, srch_mid, bid, ask
+    prices: dict[str, float]                                     # FHLB 5 09/28/29: hp_mid, srch_mid, bid, ask
     bonds: list[tuple[CallableBond, dict]]           # FHLB 5 09/28/29 first, then the peers; bid, mid, ask
 
     @property

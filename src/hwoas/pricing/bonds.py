@@ -28,9 +28,9 @@ def days_30_360(d0: date, d1: date) -> int:
 class CallableBond:
     name: str
     coupon: float                 # annual, decimal
-    coupon_dates: list            # unadjusted coupon dates, ascending (last = maturity)
+    coupon_dates: list[date]      # unadjusted coupon dates, ascending (last = maturity)
     accrual_start: date
-    call_dates: list              # callable at par on these dates
+    call_dates: list[date]        # callable at par on these dates
     call_price: float = 100.0
     notice_days: int = 0          # business days of notice before a call date (0 = decide on the call date)
     call_threshold: float = 0.0   # issuer calls only if it saves more than this (points per 100 face)
@@ -44,7 +44,7 @@ class CallableBond:
         prev = max([self.accrual_start] + [c for c in self.coupon_dates if c <= d])
         return 100.0 * self.coupon * days_30_360(prev, d) / 360.0
 
-    def cashflows(self):
+    def cashflows(self) -> tuple[list[date], np.ndarray]:
         """(dates, amounts per 100 face): each coupon = 100 * coupon * 30/360 accrual since the previous
         coupon date (= coupon / 2 for a full semiannual period; less for a short final period),
         principal at maturity."""
@@ -54,7 +54,7 @@ class CallableBond:
         return self.coupon_dates, np.array(amt)
 
 
-def semiannual_dates(first: date, maturity: date) -> list:
+def semiannual_dates(first: date, maturity: date) -> list[date]:
     """Unadjusted coupon dates every 6 months from `first`; maturity is appended when it is off the
     cycle (short final period)."""
     cds, c = [], first
@@ -69,11 +69,10 @@ def semiannual_dates(first: date, maturity: date) -> list:
 def load_deep_dive() -> tuple[CallableBond, dict]:
     """FHLB 5 09/28/29 (3130BCAL7) and its BVAL prices on the trade date."""
     df = pd.read_csv(BLOOMBERG / f"fhlb_deep_dive_terms_{TRADE_DATE}.csv").set_index("field")["value"]
-    d = lambda s: date.fromisoformat(s)
-    cds = semiannual_dates(d(df["first_coupon_date"]), d(df["maturity"]))
+    cds = semiannual_dates(date.fromisoformat(df["first_coupon_date"]), date.fromisoformat(df["maturity"]))
     bond = CallableBond(name=df["name"], coupon=float(df["coupon_pct"]) / 100, coupon_dates=cds,
-                        accrual_start=d(df["interest_accrual_date"]),
-                        call_dates=[d(x) for x in df["call_dates"].split(";")],
+                        accrual_start=date.fromisoformat(df["interest_accrual_date"]),
+                        call_dates=[date.fromisoformat(x) for x in df["call_dates"].split(";")],
                         notice_days=int(df["call_notice_business_days"]))
     prices = {"hp_mid": float(df[f"bval_mid_{TRADE_DATE}_hp"]), "srch_mid": float(df[f"bval_mid_{TRADE_DATE}_srch"]),
               "bid": float(df[f"bval_bid_{TRADE_DATE}"]), "ask": float(df[f"bval_ask_{TRADE_DATE}"])}
@@ -83,13 +82,12 @@ def load_deep_dive() -> tuple[CallableBond, dict]:
 def _read_bonds(file: str) -> list[tuple[CallableBond, dict]]:
     """Bonds of one terms file with their CUSIP and BVAL bid, mid and ask on the trade date (HP)."""
     df = pd.read_csv(BLOOMBERG / file, dtype=str)
-    d = lambda s: date.fromisoformat(s)
     out = []
     for _, r in df.iterrows():
         bond = CallableBond(name=r["name"], coupon=float(r["coupon_pct"]) / 100,
-                            coupon_dates=semiannual_dates(d(r["first_coupon_date"]), d(r["maturity"])),
-                            accrual_start=d(r["interest_accrual_date"]),
-                            call_dates=[d(x) for x in r["call_dates"].split(";")],
+                            coupon_dates=semiannual_dates(date.fromisoformat(r["first_coupon_date"]), date.fromisoformat(r["maturity"])),
+                            accrual_start=date.fromisoformat(r["interest_accrual_date"]),
+                            call_dates=[date.fromisoformat(x) for x in r["call_dates"].split(";")],
                             notice_days=int(r["call_notice_business_days"]))
         bid, ask = float(r[f"bval_bid_{TRADE_DATE}"]), float(r[f"bval_ask_{TRADE_DATE}"])
         out.append((bond, {"cusip": r["cusip"], "bid": bid, "ask": ask, "mid": round((bid + ask) / 2, 6)}))

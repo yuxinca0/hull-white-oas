@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 import numpy as np
+import pandas as pd
 
 from hwoas.config import CONFIG, TRADE_DATE
-from hwoas.curve.instruments import OISSwap, SOFRFuture, equal_step, fixed_forward
+from hwoas.curve.instruments import LinearConstraint, OISSwap, SOFRFuture, equal_step, fixed_forward
 from hwoas.dates import act360, act365, add_business_days, swap_schedule
 from hwoas.marketdata import sofr as md
 
@@ -36,15 +37,15 @@ def year(d: date, settle: date = TRADE_DATE) -> float:
 
 @dataclass
 class CurveInputs:
-    instruments: list
+    instruments: list[SOFRFuture | OISSwap]
     knots: np.ndarray
-    knot_dates: list
-    knot_labels: list
-    constraints: list
+    knot_dates: list[date]
+    knot_labels: list[str]
+    constraints: list[LinearConstraint]
     cutoff: float | None
 
 
-def realized_growth(fixings, start: date, end: date) -> float:
+def realized_growth(fixings: pd.DataFrame, start: date, end: date) -> float:
     """Compounded growth prod(1 + r_i d_i / 360) of the published fixings on [start, end)."""
     g = 1.0
     covered = 0
@@ -80,9 +81,8 @@ def futures(version: str = "futures_ois", settle: date = TRADE_DATE,
         else:
             conv, growth = settlement_rate - members.loc[bbg, "mid"], 1.0
         out.append(SOFRFuture(label=row["contract"], start=year(s, settle), end=year(e, settle),
-                              accrual=act360(s, e), quote=futures_rate - conv, realized_growth=growth))
-        out[-1].end_date = e
-        out[-1].convexity = conv
+                              accrual=act360(s, e), quote=futures_rate - conv, realized_growth=growth,
+                              end_date=e, convexity=conv))
     return out
 
 
@@ -96,11 +96,9 @@ def swaps(version: str, settle: date = TRADE_DATE) -> list[OISSwap]:
         s, e, p = zip(*periods)
         label = {"WK": "W", "MO": "M", "YR": "Y"}[m.unit]
         label = "1Y" if (m.term, m.unit) == (12, "MO") else f"{m.term}{label}"
-        sw = OISSwap(label=label, starts=[year(d, settle) for d in s], ends=[year(d, settle) for d in e],
-                     pays=[year(d, settle) for d in p], taus=[act360(a, b) for a, b in zip(s, e)],
-                     quote=m.mid)
-        sw.end_date = e[-1]
-        out.append(sw)
+        out.append(OISSwap(label=label, starts=[year(d, settle) for d in s], ends=[year(d, settle) for d in e],
+                           pays=[year(d, settle) for d in p], taus=[act360(a, b) for a, b in zip(s, e)],
+                           quote=m.mid, end_date=e[-1]))
     return out
 
 
@@ -136,7 +134,7 @@ FOMC_UNTIL = _last_period(12)[2]                                             # F
 SHORT_OIS = ("2W", "2M", "4M", "5M", "6M", "8M", "10M", "1Y")
 
 
-def _fomc_then_swap_knots(long_swaps: list[OISSwap]):
+def _fomc_then_swap_knots(long_swaps: list[OISSwap]) -> tuple[list[date], list[str]]:
     """Knot dates and labels: FOMC effective days up to FOMC_UNTIL, then swap last accrual dates."""
     fomc = fomc_effective_dates(TRADE_DATE, FOMC_UNTIL)
     dates = fomc + [s.end_date for s in long_swaps]

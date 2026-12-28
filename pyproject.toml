@@ -28,4 +28,9 @@ markers = [
 line-length = 140
 
 [tool.ruff.lint]
-select = ["F", "I"]     # unused and undefined names, import order
+select = ["F", "I", "ANN", "E731"]     # unused and undefined names, import order, type annotations, named lambdas
+ignore = ["ANN401"]                    # Any is allowed for matplotlib keywords
+
+[tool.ruff.lint.per-file-ignores]
+"{scripts,tests}/**" = ["ANN", "E731"]
+"run_all.py" = ["ANN"]

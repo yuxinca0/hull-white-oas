@@ -21,7 +21,7 @@ def _years(label: str) -> float:
     return label_months(label) / 12.0
 
 
-def read_vcub():
+def read_vcub() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return (expiries in years, tenors in years, normal vols in decimals [expiry x tenor])."""
     df = pd.read_csv(VCUB)
     expiries = np.array([_years(e) for e in df["expiry"]])

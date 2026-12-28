@@ -15,9 +15,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy.special import ndtr
 
-from hwoas.model.calibration import model_normal_vol
+from hwoas.curve.base import DiscountCurve
+from hwoas.model.calibration import Swaption, model_normal_vol
 from hwoas.numerics.linalg import lu_factor, lu_solve
 from hwoas.numerics.roots import brent
 
@@ -46,7 +48,7 @@ class GaussianModel:
 
     N_OUTER = 65       # trapezoid nodes on [-8, 8] for the second factor in `swaption`
 
-    def __init__(self, curve, a, cov, knots=(), scale=(1.0,)):
+    def __init__(self, curve: DiscountCurve, a: ArrayLike, cov: ArrayLike, knots: ArrayLike = (), scale: ArrayLike = (1.0,)) -> None:
         self.curve = curve
         self.a = np.atleast_1d(np.asarray(a, dtype=float))
         self.cov = np.atleast_2d(np.asarray(cov, dtype=float))
@@ -56,7 +58,7 @@ class GaussianModel:
         if len(self.scale) != len(self.knots) + 1:
             raise ValueError("need one more scale than knots")
 
-    def P0(self, t):
+    def P0(self, t: ArrayLike) -> np.ndarray:
         return self.curve.df(np.asarray(t, dtype=float))
 
     def G(self, t: float, T: float) -> np.ndarray:
@@ -81,7 +83,7 @@ class GaussianModel:
         g = self.G(t, T)
         return self.P0(T) / self.P0(t) * np.exp(-x @ g - 0.5 * g @ self.y(t) @ g)
 
-    def swaption(self, expiry: float, pay_times, taus, strike: float, payer: bool = True) -> float:
+    def swaption(self, expiry: float, pay_times: np.ndarray, taus: np.ndarray, strike: float, payer: bool = True) -> float:
         """European swaption: a put (payer) or call (receiver), struck at 1, on the bond paying c_i at t_i.
 
         x_T = L z with z standard normal. z is rotated so that its first component z1 drives the last bond.
@@ -114,11 +116,11 @@ class GaussianModel:
         return float(self.P0(expiry) * (w @ value))
 
 
-def calibrate_scale(curve, a, cov, swaptions) -> GaussianModel:
+def calibrate_scale(curve: DiscountCurve, a: ArrayLike, cov: ArrayLike, swaptions: list[Swaption]) -> GaussianModel:
     """c(t) piecewise constant between the expiries (increasing), solved one swaption at a time (Brent)."""
     expiries, scale = [], []
     for sw in swaptions:
-        def err(c):
+        def err(c: float) -> float:
             return model_normal_vol(GaussianModel(curve, a, cov, expiries, scale + [c]), sw) - sw.market_vol
         scale.append(brent(err, 0.3, 3.0, xtol=1e-12))
         expiries.append(sw.expiry)
@@ -134,12 +136,12 @@ class TwoFactorFit:
     iterations: int
 
     @property
-    def cov(self):
+    def cov(self) -> np.ndarray:
         c = self.rho * self.sigma[0] * self.sigma[1]
         return np.array([[self.sigma[0] ** 2, c], [c, self.sigma[1] ** 2]])
 
 
-def fit_two_factor(curve, swaptions, a1: float = 0.001, rho: float | None = None, tol: float = 1e-6,
+def fit_two_factor(curve: DiscountCurve, swaptions: list[Swaption], a1: float = 0.001, rho: float | None = None, tol: float = 1e-6,
                    max_iter: int = 100) -> TwoFactorFit:
     """Least-squares fit of a_2, sigma_1, sigma_2 and rho (or with rho given) to normal vols, a_1 fixed.
 
@@ -149,10 +151,10 @@ def fit_two_factor(curve, swaptions, a1: float = 0.001, rho: float | None = None
     """
     market = np.array([sw.market_vol for sw in swaptions])
 
-    def unpack(p):
+    def unpack(p: np.ndarray) -> TwoFactorFit:
         return TwoFactorFit(np.array([a1, np.exp(p[0])]), np.exp(p[1:3]), rho if rho is not None else np.tanh(p[3]), 0, 0)
 
-    def resid(p):
+    def resid(p: np.ndarray) -> np.ndarray:
         f = unpack(p)
         m = GaussianModel(curve, f.a, f.cov)
         return 1e4 * (np.array([model_normal_vol(m, sw) for sw in swaptions]) - market)

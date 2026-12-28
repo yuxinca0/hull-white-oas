@@ -17,7 +17,7 @@ from hwoas.pricing.bonds import SETTLEMENT, CallableBond, days_30_360
 XTOL = 1e-12
 
 
-def flows_to(bond: CallableBond, end: date):
+def flows_to(bond: CallableBond, end: date) -> tuple[np.ndarray, np.ndarray]:
     """Cash flows after settlement if the bond is redeemed at par on `end` (a call date or maturity):
     coupons paid up to `end`, plus par and, off a coupon date, accrued interest on `end`."""
     dates, amt = bond.cashflows()
@@ -32,19 +32,19 @@ def flows_to(bond: CallableBond, end: date):
     return n, np.array([c for _, c in out])
 
 
-def price_from_yield(n, cf, y: float) -> float:
+def price_from_yield(n: np.ndarray, cf: np.ndarray, y: float) -> float:
     return float(np.sum(cf * (1.0 + y / 2.0) ** (-n)))
 
 
-def yield_from_price(n, cf, dirty: float) -> float:
+def yield_from_price(n: np.ndarray, cf: np.ndarray, dirty: float) -> float:
     return brent(lambda y: price_from_yield(n, cf, y) - dirty, -0.5, 1.0, xtol=XTOL)
 
 
-def modified_duration(n, cf, y: float) -> float:
+def modified_duration(n: np.ndarray, cf: np.ndarray, y: float) -> float:
     return float(np.sum(n / 2.0 * cf * (1.0 + y / 2.0) ** (-n - 1.0)) / price_from_yield(n, cf, y))
 
 
-def yield_to_worst(bond: CallableBond, dirty: float):
+def yield_to_worst(bond: CallableBond, dirty: float) -> tuple[date, float, float]:
     """(worst date, yield, modified duration) over every call date and maturity: the lowest yield."""
     best = None
     for end in [c for c in bond.call_dates if c > SETTLEMENT] + [bond.coupon_dates[-1]]:

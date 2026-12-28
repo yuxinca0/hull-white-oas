@@ -7,7 +7,10 @@ T >  cutoff: cubic B-spline in TR on the knots from the cutoff onward,
 Extrapolation: flat zero rate before the first knot, flat forward after the last.
 """
 
+from __future__ import annotations
+
 import numpy as np
+from numpy.typing import ArrayLike
 
 from hwoas.numerics.bspline import BSpline
 
@@ -34,7 +37,7 @@ class TRInterpolator:
     >>> curve.forward(15.0)   # forward rate at 15 years
     """
 
-    def __init__(self, T_knots, TR_knots, cutoff: float | None = DEFAULT_CUTOFF):
+    def __init__(self, T_knots: ArrayLike, TR_knots: ArrayLike, cutoff: float | None = DEFAULT_CUTOFF) -> None:
         T = np.asarray(T_knots, dtype=float)
         TR = np.asarray(TR_knots, dtype=float)
 
@@ -66,7 +69,7 @@ class TRInterpolator:
         # forward rate at the last knot, kept constant beyond it
         self._end_slope = float(self._slope_inside(np.array([T[-1]]))[0])
 
-    def tr(self, t):
+    def tr(self, t: ArrayLike) -> np.ndarray:
         """TR(0,t) = -ln P(0,t)."""
         t = np.asarray(t, dtype=float)
         T0, Tn = self.T[0], self.T[-1]
@@ -75,7 +78,7 @@ class TRInterpolator:
         out = np.where(t > Tn, self.TR[-1] + self._end_slope * (t - Tn), out)
         return out
 
-    def forward(self, t):
+    def forward(self, t: ArrayLike) -> np.ndarray:
         """Instantaneous forward f(0,t) = dTR/dt, exact (no finite differences).
 
         On the linear part a knot belongs to the segment on its right, so the
@@ -88,7 +91,7 @@ class TRInterpolator:
         out = np.where(t > Tn, self._end_slope, out)
         return out
 
-    def tr_weights(self, t):
+    def tr_weights(self, t: ArrayLike) -> np.ndarray:
         """Sensitivity of TR(0,t) to each knot value: W[a, j] = dTR(t_a) / dTR_j.
 
         TR is linear in the knot values (the clamped slope at the cutoff is itself a
@@ -110,13 +113,13 @@ class TRInterpolator:
         slope_left = (TR[i] - TR[i - 1]) / (T[i] - T[i - 1])
         return BSpline(T[i:], TR[i:], slope_left, degree=3)
 
-    def _tr_inside(self, t):
+    def _tr_inside(self, t: np.ndarray) -> np.ndarray:
         lin = self._linear(t)
         if self._spline is None:
             return lin
         return np.where(t > self.T[self._i_cut], self._spline(t), lin)
 
-    def _slope_inside(self, t):
+    def _slope_inside(self, t: np.ndarray) -> np.ndarray:
         lin = self._linear(t, 1)
         if self._spline is None:
             return lin

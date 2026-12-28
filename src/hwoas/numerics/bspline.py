@@ -18,14 +18,17 @@ Degree 3 (cubic spline), clamped at the left end and natural at the right end:
 In both cases s(x) = sum_i c_i B_{i,k}(x).
 """
 
+from __future__ import annotations
+
 import numpy as np
+from numpy.typing import ArrayLike
 
 from hwoas.numerics.linalg import solve_tridiagonal
 
 DEGREES = (1, 3)
 
 
-def basis(t, knots, k=3, nu=0):
+def basis(t: ArrayLike, knots: ArrayLike, k: int = 3, nu: int = 0) -> np.ndarray:
     """nu-th derivative of the degree-k B-spline basis functions at points t.
 
     Returns an array of shape (len(t), len(knots) - k - 1); row r holds
@@ -58,7 +61,7 @@ def basis(t, knots, k=3, nu=0):
     return w_left * prev[:, :-1] + w_right * prev[:, 1:]
 
 
-def _safe_inverse(d):
+def _safe_inverse(d: np.ndarray) -> np.ndarray:
     return np.divide(1.0, d, out=np.zeros_like(d), where=d != 0)
 
 
@@ -84,7 +87,7 @@ class BSpline:
     coefficients : array of float, length n + degree
     """
 
-    def __init__(self, x, y, left_slope: float | None = None, degree: int = 3):
+    def __init__(self, x: ArrayLike, y: ArrayLike, left_slope: float | None = None, degree: int = 3) -> None:
         x = np.asarray(x, dtype=float)
         y = np.asarray(y, dtype=float)
         if x.ndim != 1 or x.shape != y.shape:
@@ -118,7 +121,7 @@ class BSpline:
         rhs = np.r_[y[0], left_slope, y[1:-1], 0.0, y[-1]]
         self.coefficients = solve_tridiagonal(np.diag(A, -1), np.diag(A), np.diag(A, 1), rhs)
 
-    def __call__(self, t, nu: int = 0):
+    def __call__(self, t: ArrayLike, nu: int = 0) -> np.ndarray:
         """s(t), or its nu-th derivative; nan outside [x_0, x_n]."""
         t = np.asarray(t, dtype=float)
         flat = t.ravel()

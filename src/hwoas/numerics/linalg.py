@@ -1,9 +1,12 @@
 """Linear-system solvers."""
 
+from __future__ import annotations
+
 import numpy as np
+from numpy.typing import ArrayLike
 
 
-def solve_tridiagonal(lower, diag, upper, rhs):
+def solve_tridiagonal(lower: ArrayLike, diag: ArrayLike, upper: ArrayLike, rhs: ArrayLike) -> np.ndarray:
     """Solve A x = rhs for tridiagonal A by LU decomposition, without pivoting.
 
     A = L U with L unit lower bidiagonal and U upper bidiagonal:
@@ -47,9 +50,9 @@ def solve_tridiagonal(lower, diag, upper, rhs):
     for i in range(1, n):
         if u[i - 1] == 0.0:
             raise ValueError(f"zero pivot at row {i - 1}")
-        l = a[i - 1] / u[i - 1]
-        u[i] = d[i] - l * c[i - 1]
-        y[i] = b[i] - l * y[i - 1]
+        factor = a[i - 1] / u[i - 1]                 # l_i
+        u[i] = d[i] - factor * c[i - 1]
+        y[i] = b[i] - factor * y[i - 1]
     if u[-1] == 0.0:
         raise ValueError(f"zero pivot at row {n - 1}")
 
@@ -60,7 +63,7 @@ def solve_tridiagonal(lower, diag, upper, rhs):
     return x
 
 
-def lu_factor(A):
+def lu_factor(A: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
     """LU decomposition with partial pivoting: P A = L U.
 
     Doolittle form (L unit lower triangular). At step k the row with the largest
@@ -103,7 +106,7 @@ def lu_factor(A):
     return LU, perm
 
 
-def lu_solve(factor, b):
+def lu_solve(factor: tuple[np.ndarray, np.ndarray], b: ArrayLike) -> np.ndarray:
     """Solve A x = b from lu_factor(A): forward substitution L y = P b, back substitution U x = y.
 
     b may be a vector (n,) or a matrix (n, m) of right-hand sides.
