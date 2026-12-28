@@ -16,6 +16,8 @@ from scipy.special import ndtr
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs, futures_inputs, year
 from hwoas.model.hull_white import HullWhite
+from hwoas.numerics.linalg import solve_tridiagonal
+from hwoas.pricing import pde
 from hwoas.pricing.bonds import SETTLEMENT, days_30_360, load_deep_dive
 from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
 from hwoas.pricing.pde import Event, Grid, cashflow, issuer_call, solve
@@ -165,6 +167,22 @@ def test_second_order_convergence(hw, bond):
         errs.append(abs(solve(hw, european_events(b, t_exp, 100.0), grid=Grid(m=m, dt_max=dt)) - exact))
     orders = np.log2(np.array(errs[:-1]) / np.array(errs[1:]))
     assert orders.min() > 1.7
+
+
+@pytest.mark.bloomberg
+def test_price_matches_the_project_tridiagonal_solver(hw, bond, monkeypatch):
+    """Same price with the project's LU without pivoting in place of SciPy's banded solver."""
+    g, events = Grid(m=200, dt_max=2 / 365), bond_events(hw, bond[0], 0.0)
+    scipy_price = solve(hw, events, grid=g)
+    calls = []
+
+    def project_solver(_, bands, rhs):
+        calls.append(1)
+        return solve_tridiagonal(bands[2, :-1], bands[1], bands[0, 1:], rhs)
+
+    monkeypatch.setattr(pde, "solve_banded", project_solver)
+    assert solve(hw, events, grid=g) == pytest.approx(scipy_price, abs=1e-10)
+    assert calls
 
 
 @pytest.mark.bloomberg

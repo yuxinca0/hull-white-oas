@@ -25,7 +25,7 @@ The twelve methods below are written in this project. The library routines in th
 | Method | Used for | Code | Checked against |
 |---|---|---|---|
 | LU factorization with partial pivoting | Newton and Gauss-Newton steps, least squares, hedge notionals | [`numerics/linalg.py`](../src/hwoas/numerics/linalg.py) | `numpy.linalg.solve` |
-| Tridiagonal LU | Each PDE time step; cubic spline coefficients | [`numerics/linalg.py`](../src/hwoas/numerics/linalg.py) | `numpy.linalg.solve` |
+| Tridiagonal LU | Cubic spline coefficients; cross-check of the PDE time step | [`numerics/linalg.py`](../src/hwoas/numerics/linalg.py) | `numpy.linalg.solve` |
 | Newton's method, one variable | Critical rate in Jamshidian's formula | [`numerics/roots.py`](../src/hwoas/numerics/roots.py) | Indirectly: swaption price against `scipy.integrate.quad` |
 | Brent's method | OAS, Z-spread, bond yields | [`numerics/roots.py`](../src/hwoas/numerics/roots.py) | `scipy.optimize.brentq` |
 | B-splines, linear and cubic | Curve interpolation | [`numerics/bspline.py`](../src/hwoas/numerics/bspline.py) | SciPy `make_interp_spline`, `BSpline`, `CubicSpline`; `numpy.interp` |
@@ -37,7 +37,7 @@ The twelve methods below are written in this project. The library routines in th
 | Trapezoidal rule | Second price of the callable bond, by backward induction (check only) | [`pricing/quadrature.py`](../src/hwoas/pricing/quadrature.py) | The PDE; discounted cash flows without the call |
 | Cholesky factorization | Two-factor model and quadrature (check only) | [`model/gaussian.py`](../src/hwoas/model/gaussian.py) | `numpy.linalg.cholesky` |
 
-Two library routines are called directly by the code in `src/hwoas/`: `scipy.special.ndtr` (normal distribution function, in the option formulas) and `numpy.interp` (linear interpolation, in the cell averaging of the PDE and in the key-rate bumps). NumPy is used for array operations throughout.
+Three library routines are called directly by the code in `src/hwoas/`: `scipy.linalg.solve_banded` (the tridiagonal system of each PDE time step), `scipy.special.ndtr` (normal distribution function, in the option formulas) and `numpy.interp` (linear interpolation, in the cell averaging of the PDE and in the key-rate bumps). NumPy is used for array operations throughout.
 
 ---
 
@@ -367,7 +367,7 @@ Forward rates are computed exactly as the first derivative of the degree-1 and c
 - **Clamped at the cutoff.** The 3-year cutoff is a modeling choice, not a market event, so the forward curve should not jump there. Clamping fixes the spline slope at the cutoff to the slope of the last linear segment, which keeps $f(0,T)$ continuous.
 - **Natural at 50Y.** The market gives no information beyond 50 years. A natural end makes the forward curve flat at 50Y, a neutral assumption, instead of following whatever trend the last cubic piece happens to have.
 - **B-spline construction.** The B-spline is the spline construction taught in the course (numerical analysis lecture of 10/29; FixedIncome2025 notes 5.26–5.37). It gives the same interpolant as other constructions (see vi); its advantage is that the basis extends directly to fitted (least-squares) curves if the curve is later fitted rather than interpolated.
-- **Tridiagonal LU solve.** LU decomposition and solving $Ax = b$ are from the numerical analysis lectures of 09/17 and the finite-difference lecture. LU is used instead of Cholesky because the system is not symmetric; the same solver will be reused for the Crank–Nicolson steps of the Hull-White PDE (Part II), whose matrices are also tridiagonal and not symmetric.
+- **Tridiagonal LU solve.** LU decomposition and solving $Ax = b$ are from the numerical analysis lectures of 09/17 and the finite-difference lecture. LU is used instead of Cholesky because the system is not symmetric. The Crank–Nicolson steps of the PDE lead to systems of the same form; they are solved by SciPy for speed (Part III).
 - **Cutoff at 3 years.** The course notes put the cutoff "around 3Y" and call it "more of an art than science". It is kept as a parameter so its effect can be tested (see vi).
 
 #### vi. Alternatives
@@ -692,7 +692,7 @@ $$
 | Edges | $V_{xx} = 0$, substituted into the first and last interior rows |
 | $f(0,t)$ | Average over the step, $(\ln P(0,t_n) - \ln P(0,t_{n+1}))/\Delta t$; $y(t)$ at the midpoint |
 | Kink of the call condition | Cell averaging with 16 sub-points; the next step is replaced by two implicit-Euler steps of $\Delta t/2$ |
-| Linear system | Tridiagonal LU without pivoting (`numerics.linalg.solve_tridiagonal`) |
+| Linear system | Tridiagonal, `scipy.linalg.solve_banded` (LAPACK `gtsv`) |
 
 - `pde.solve(model, events, spread, grid)`; the bond is described by `callable_bond.bond_events`.
 - `edges` replaces $V_{xx} = 0$ by given edge values. Only the checks use it.
@@ -708,7 +708,8 @@ $$
 - **Difference from the literature.** Pooley et al. (2003, author's version, pp. 8–9) need both repairs for a digital option, whose payoff jumps. The call condition only has a kink: the value is continuous and its slope jumps (d'Halluin et al., 2001, p. 53). That is milder, and averaging alone is enough. Neither repair is in the course notes.
 - **Average of $f(0,t)$ is this project's choice.** Rannacher (1984, p. 310) places the time nodes on the jump dates. Here $f$ multiplies $V$ and does not depend on $x$, so it contributes only the factor $e^{-\int f\,dt}$. A jump in $f$ therefore leaves $V$ continuous and as smooth in $x$ as before, and the exact average is enough. Adding a node on each of the 10 jumps changes the OAS by −0.0006 bp at 4-day steps and by nothing at 1-day steps, which already fall on those days (`results/pde_jump_nodes.csv`).
 - **$V_{xx} = 0$ at the edges.** For a mean-reverting Gaussian rate no boundary condition is needed as $|r| \to \infty$, because information flows outward there (d'Halluin et al., 2001, p. 59). On a finite grid some closure is still required. $V_{xx} = 0$ is common in practice; Windcliff, Forsyth and Vetzal (2004, author's version, pp. 1, 18) prove a necessary condition for its stability in the Black-Scholes case and support sufficiency by experiments only. It is not in the course notes, which use Dirichlet and Neumann conditions.
-- **No pivoting.** Mean reversion points inward at both edges and $|y - ax|\,\Delta x / \sigma^2$ is at most 0.036, so the matrix is strictly diagonally dominant.
+- **SciPy for the linear system.** The solve is a general tool, not part of the model, and it took about two thirds of the pricing time when it was a Python loop. The library routine cuts one OAS from about 4 to 1.4 seconds and changes it by less than $10^{-11}$ bp. Google's tf-quant-finance also leaves this step to its library (`tf.linalg.tridiagonal_solve`). The project's own LU gives the same price and is kept as a test.
+- **The system is well behaved.** Mean reversion points inward at both edges and $|y - ax|\,\Delta x / \sigma^2$ is at most 0.036, so the matrix is strictly diagonally dominant. LU without pivoting is therefore also safe; `gtsv` pivots in any case.
 
 #### vi. Alternatives
 
@@ -726,9 +727,9 @@ $$
 
 | Method | OAS (bp) | Error (bp) | Seconds |
 |---|---|---|---|
-| PDE, $m$ = 200 | 22.6030 | −0.086 | 1.4 |
-| **PDE, $m$ = 400 (used)** | 22.6672 | −0.021 | 4.1 |
-| PDE, $m$ = 800 | 22.6832 | −0.005 | 14.2 |
+| PDE, $m$ = 200 | 22.6030 | −0.086 | 0.7 |
+| **PDE, $m$ = 400 (used)** | 22.6672 | −0.021 | 1.4 |
+| PDE, $m$ = 800 | 22.6832 | −0.005 | 3.1 |
 | Quadrature, 201 nodes | 22.6881 | −0.0005 | 0.03 |
 | Quadrature, 401 nodes | 22.6893 | +0.0007 | 0.03 |
 
@@ -776,6 +777,7 @@ The two parts of the smoothing, switched separately with the exact average of $f
 | **V2:** European option on the coupon bond, call and put, vs Jamshidian | To $10^{-4}$ per 100 | `test_european_coupon_bond_option_matches_jamshidian` |
 | **V2:** one call date vs bond minus option | To $10^{-4}$ per 100 | `test_one_call_date_equals_bullet_minus_call_option` |
 | Observed order of convergence | Above 1.7 | `test_second_order_convergence` |
+| Same price with the project's tridiagonal LU | $10^{-10}$ per 100 | `test_price_matches_the_project_tridiagonal_solver` |
 | Implicit Euler ($\theta = 1$) is first order on a zero-coupon bond | Error ratio 2.0 ± 0.1 | `test_implicit_euler_is_first_order` |
 | The observer sees every step and event and does not change the price | Exact | `test_observer_sees_every_step_and_event` |
 | **V3:** production OAS vs quadrature | To 0.001 bp after extrapolation | `test_quadrature_matches_pde` |
@@ -928,7 +930,7 @@ Results (bp, BVAL mid; `results/oas_definition.csv`):
 - **Continuous compounding.** It is the natural unit when the spread is added to a short rate. QuantLib solves in the same unit and converts afterwards, at the zero rate of the maturity (`callablebond.cpp`, `continuousToConv`); the semiannual row uses that conversion.
 - **Spread inside the call comparison.** QuantLib does the same: the spread is set on the short-rate tree, so the value compared with the call price already contains it, and the adjustment of the call price for a nearby coupon date uses a discount factor that includes the spread (`treecallablebondengine.cpp`, `discretizedcallablefixedratebond.cpp`). Kalotay, Williams and Fabozzi (1993) imply the same: the OAS is added to every forward rate on the tree (p. 45), and the call price is compared with values computed on that tree (p. 42). They do not discuss the choice, and no paper that argues for it was found. Leaving the spread out raises the OAS by 0.90 bp (`results/call_behaviour.csv`, swap rule at 0 bp).
 - **SOFR as the benchmark.** The volatilities come from SOFR swaptions and the hedges are swaps. Boyarchenko, Fuster and Lucca (2018, p. 13) measure OAS against swaps rather than Treasuries for the same two reasons.
-- **Z-spread without the model.** It depends only on the curve and the cash flows. The PDE gives the same number to $2 \times 10^{-5}$ bp in 3.2 seconds instead of 0.001; it is kept as a test.
+- **Z-spread without the model.** It depends only on the curve and the cash flows. The PDE gives the same number to $2 \times 10^{-5}$ bp in 1.1 seconds instead of 0.001; it is kept as a test.
 
 #### vi. Alternatives
 
@@ -1598,6 +1600,7 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-28 | III PDE | The tridiagonal system of each time step is solved by `scipy.linalg.solve_banded` instead of `numerics.linalg.solve_tridiagonal`, which stays in use for the spline and as a test of the PDE. No result changes; the times in `results/pde_method_comparison.csv` are new | One OAS takes about 1.4 instead of 4 seconds |
 | 2026-12-28 | Trade date | The trade date is read from `config.yaml` only (`hwoas.config.TRADE_DATE`); data file names, the settlement date, the 3Y cutoff knot and the end of the FOMC knots follow from it. `curve.cutoff_years` in `config.yaml` now also sets the cutoff of the pricing curve. `SETTLE` renamed `TRADE_DATE`. No value changes. Another date also needs its own data files, and the list of short-end quotes (one per FOMC segment) and the futures contracts must be chosen again | The date was written in four modules and in the data file names |
 | 2026-12-28 | III PDE | `pde.solve` split into one time step (`_ThetaScheme`), one event (`_apply_event`) and the backward loop. New options `Grid.theta` and `Grid.exact_forward` and the argument `observe` replace the second copy of the solver in `scripts/make_figures.py`. 2 tests added. Prices are bit-for-bit the same as before in 34 combinations of settings | One solver for production, checks and figures |
 | 2026-12-28 | III Risk | New `src/hwoas/pricing/risk.py` and `tests/test_risk.py` (4 tests). It replaces six copies of the duration formula and two of the par swaps in `scripts/`. `BumpedCurve` and the key tenors moved there from `src/hwoas/study.py`. Definitions and shift sizes are unchanged; no result changes | One place for the risk definitions |

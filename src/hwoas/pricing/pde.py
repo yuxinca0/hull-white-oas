@@ -20,8 +20,7 @@ Discretization:
   a grid cell does not spoil second-order convergence.
 - Rannacher start-up: after each event that puts a kink in V (call, option expiry and the
   terminal payment), the next step is replaced by two implicit-Euler half steps.
-- Each step solves a tridiagonal system with hwoas.numerics.linalg.solve_tridiagonal
-  (Thomas algorithm; the matrix is strictly diagonally dominant, so no pivoting is needed).
+- Each step solves a tridiagonal system with scipy.linalg.solve_banded.
 """
 
 from __future__ import annotations
@@ -31,8 +30,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 import numpy as np
-
-from hwoas.numerics.linalg import solve_tridiagonal
+from scipy.linalg import solve_banded
 
 
 @dataclass
@@ -130,7 +128,11 @@ class _ThetaScheme:
             ends = self.edges(t_lo, self.x[[0, -1]])
             rhs[0] += dt * lo_edge * ((1 - theta) * V[0] + theta * ends[0])
             rhs[-1] += dt * up_edge * ((1 - theta) * V[-1] + theta * ends[1])
-        new = solve_tridiagonal(-theta * dt * lower[1:], 1 - theta * dt * diag, -theta * dt * upper[:-1], rhs)
+        bands = np.zeros((3, len(inner)))                 # I - theta dt A: super-diagonal, diagonal, sub-diagonal
+        bands[0, 1:] = -theta * dt * upper[:-1]
+        bands[1] = 1 - theta * dt * diag
+        bands[2, :-1] = -theta * dt * lower[1:]
+        new = solve_banded((1, 1), bands, rhs)
         if self.edges is None:
             ends = 2 * new[0] - new[1], 2 * new[-1] - new[-2]
         return np.r_[ends[0], new, ends[1]]

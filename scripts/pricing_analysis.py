@@ -19,7 +19,7 @@ Definitions:
 - rate move = parallel rise of the zero curve; sigma move = rise of the Hull-White sigma; each alone, with
   the OAS held at its value at the BVAL mid.
 
-Usage: python scripts/pricing_analysis.py     (about 2 minutes on 4 cores)
+Usage: python scripts/pricing_analysis.py     (about 1 minute on 4 cores)
 """
 
 from __future__ import annotations

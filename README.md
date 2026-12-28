@@ -28,11 +28,11 @@ This project values a callable agency bond, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, e
 3. **Price.** A Crank-Nicolson solver works backward from maturity and applies each call on its notice date, 5 business days before the call date.
 4. **OAS.** Brent's method finds the constant spread over SOFR that makes the model price equal the market price.
 
-The curve, calibration and pricing code is written from scratch to show how each step works. Libraries provide only basic pieces: array operations, the normal distribution function and simple linear interpolation. The results are checked against SciPy, NumPy and closed-form formulas. A [table in the methodology](docs/methodology.md#numerical-methods-and-where-they-are) lists each numerical method, its file and its check.
+The curve, calibration and pricing code is written from scratch to show how each step works. Libraries provide only basic pieces: array operations, the tridiagonal solve inside each PDE step, the normal distribution function and simple linear interpolation. The results are checked against SciPy, NumPy and closed-form formulas. A [table in the methodology](docs/methodology.md#numerical-methods-and-where-they-are) lists each numerical method, its file and its check.
 
 ## How it is checked
 
-- 217 tests, run on Python 3.10 and 3.13.
+- 218 tests, run on Python 3.10 and 3.13.
 - The OAS from the finite-difference solver and from a separate numerical integration agree to 0.001 bp after grid extrapolation.
 - The curve code reproduces Bloomberg's discount factors to 7.5 × 10⁻⁷ up to 20 years when given the same inputs.
 
@@ -42,11 +42,11 @@ Requires Python 3.10 or later.
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m pytest -m "not slow"   # 197 tests, under a minute
-python -m pytest                 # all 217 tests, about 3 minutes
-python run_all.py                # headline results, about 4 minutes
+python -m pytest -m "not slow"   # 198 tests, under a minute
+python -m pytest                 # all 218 tests, about 2 minutes
+python run_all.py                # headline results, about 2 minutes
 python run_all.py --check        # recompute them and compare with results/
-python run_all.py --all          # every result and figure, about 35 minutes
+python run_all.py --all          # every result and figure, about 20 minutes
 ```
 
 ## Where to look

@@ -20,7 +20,7 @@ Definitions:
 - hedged P&L: instantaneous parallel shift, fixed OAS and sigma, swaps repriced in full, no rebalancing.
 - hedge notionals: pay-fixed annual SOFR par swaps of 1, 2 and 3 years that match the three key-rate DV01s.
 
-Usage: python scripts/investor_analysis.py     (about 2 minutes on 4 cores)
+Usage: python scripts/investor_analysis.py     (about 1 minute on 4 cores)
 """
 
 from __future__ import annotations
