@@ -1,10 +1,10 @@
 """Least-squares line, input data and stored results of scripts/pricing_analysis.py."""
 
-import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pricing_analysis as pa
 import pytest
 
 from hwoas.numerics.regression import fit_line
@@ -12,8 +12,6 @@ from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive, load_peers
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
-sys.path.insert(0, str(ROOT / "scripts"))
-import pricing_analysis as pa  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +46,7 @@ def test_fit_line_rejects_bad_input(x, y):
         fit_line(x, y)
 
 
+@pytest.mark.bloomberg
 def test_history_agrees_with_valuation_date_prices():
     h = pd.read_csv(pa.BLOOMBERG / "fhlb_bval_history_2026-10-30_2026-11-23.csv")
     assert (h.groupby("name").size() == 16).all() and h["name"].nunique() == 6
@@ -58,6 +57,7 @@ def test_history_agrees_with_valuation_date_prices():
         assert (h.loc[b.name, "bval_bid"], h.loc[b.name, "bval_ask"]) == (p["bid"], p["ask"])
 
 
+@pytest.mark.bloomberg
 def test_extended_peers_terms():
     for b, _ in pa.load_extended_peers():
         assert b.notice_days == 5 and len(b.call_dates) == 8

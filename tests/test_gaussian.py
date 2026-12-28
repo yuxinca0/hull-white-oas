@@ -58,6 +58,7 @@ def test_cholesky():
         cholesky(np.array([[1.0, 2.0], [2.0, 1.0]]))
 
 
+@pytest.mark.bloomberg
 def test_one_factor_equals_hull_white(curve, cal):
     m, hw = GaussianModel(curve, cal.a, cal.sigma ** 2), HullWhite(curve, cal.a, cal.sigma)
     assert m.y(1.7)[0, 0] == pytest.approx(hw.y(1.7), rel=1e-13)
@@ -69,6 +70,7 @@ def test_one_factor_equals_hull_white(curve, cal):
                     == pytest.approx(hw.swaption(s.expiry, s.pay_times, s.taus, K, payer), rel=1e-10))
 
 
+@pytest.mark.bloomberg
 def test_piecewise_scale_is_consistent(curve, cal):
     """Splitting a constant scale changes nothing; the variance accumulates across a change of scale."""
     one = GaussianModel(curve, cal.a, cal.sigma ** 2)
@@ -78,6 +80,8 @@ def test_piecewise_scale_is_consistent(curve, cal):
     assert np.allclose(m.y(2.0), e[:, None] * m.y(0.9) * e + m.cond_cov(0.9, 2.0), rtol=1e-12)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_two_factor_swaption_matches_dblquad(curve):
     m = GaussianModel(curve, A2, COV, [0.5], [1.2, 0.9])
     s = vcub_swaptions(("1Y",), (3,))[0]
@@ -94,6 +98,7 @@ def test_two_factor_swaption_matches_dblquad(curve):
     assert m.swaption(s.expiry, s.pay_times, s.taus, K) == pytest.approx(ref, rel=1e-4)
 
 
+@pytest.mark.bloomberg
 def test_two_factor_swaption_put_call_parity(curve):
     m = GaussianModel(curve, A2, COV)
     s = vcub_swaptions(("2Y",), (5,))[0]
@@ -102,16 +107,20 @@ def test_two_factor_swaption_put_call_parity(curve):
     assert diff == pytest.approx(s.annuity(m) * (s.forward_rate(m) - K), abs=1e-12)
 
 
+@pytest.mark.bloomberg
 def test_degenerate_two_factor_swaptions(cal, degenerate):
     assert np.allclose([model_normal_vol(degenerate, s) for s in cal.swaptions], cal.model_vols, rtol=1e-6)
 
 
+@pytest.mark.bloomberg
 def test_scale_calibration_is_exact(curve, cal):
     for a, cov in ((cal.a, cal.sigma ** 2), (A2, COV)):
         m = calibrate_scale(curve, a, cov, cal.swaptions)
         assert np.allclose([model_normal_vol(m, s) for s in cal.swaptions], cal.market_vols, atol=1e-10)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_two_factor_fit_matches_scipy(curve):
     sws = vcub_swaptions(A_EXPIRIES, (1, 2, 3, 5, 10))
     f = fit_two_factor(curve, sws)
@@ -127,6 +136,7 @@ def test_two_factor_fit_matches_scipy(curve):
     assert np.allclose([f.a[1], *(100 * f.sigma), f.rho], ref.x, rtol=1e-3)
 
 
+@pytest.mark.bloomberg
 def test_quadrature_bullet_is_exact(curve, bond, cal):
     """Without the call the price is the discounted cash flows."""
     b, s = bond[0], 0.002
@@ -136,6 +146,8 @@ def test_quadrature_bullet_is_exact(curve, bond, cal):
         assert QuadraturePricer(m, b).dirty_price(s, callable_=False) == pytest.approx(ref, abs=1e-6)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_quadrature_matches_pde(curve, bond, cal):
     """Production OAS by a second method: PDE on m = 200 and 400, Richardson-extrapolated, against quadrature."""
     b, px = bond
@@ -145,12 +157,14 @@ def test_quadrature_matches_pde(curve, bond, cal):
     assert oas == pytest.approx(hi + (hi - lo) / 3, abs=1e-3)
 
 
+@pytest.mark.bloomberg
 def test_degenerate_two_factor_oas(curve, bond, cal, degenerate):
     b, px = bond
     one = solve_oas_quadrature(GaussianModel(curve, cal.a, cal.sigma ** 2), b, px["hp_mid"])[0]
     assert solve_oas_quadrature(degenerate, b, px["hp_mid"])[0] == pytest.approx(one, abs=2e-3)
 
 
+@pytest.mark.bloomberg
 def test_quadrature_rejects_unsupported_bonds(curve, bond, cal):
     m = GaussianModel(curve, cal.a, cal.sigma ** 2)
     for b in (replace(bond[0], notice_days=0), replace(bond[0], call_threshold=0.5)):

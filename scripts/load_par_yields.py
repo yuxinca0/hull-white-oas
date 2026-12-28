@@ -31,8 +31,7 @@ from hwoas.marketdata.treasury import (
     history_in_decimals,
     read_raw,
 )
-
-ROOT = Path(__file__).resolve().parents[1]
+from hwoas.study import ROOT
 
 
 def sha256(path: Path) -> str:

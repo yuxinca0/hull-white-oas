@@ -1,16 +1,13 @@
-"""Line fit on other dates and assumptions: the stored results of scripts/comparables_checks.py."""
+"""Line fit on other dates and assumptions: the stored results of scripts/checks/comparables_checks.py."""
 
-import sys
 from pathlib import Path
 
+import comparables_checks as cc
 import numpy as np
 import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import comparables_checks as cc                                    # noqa: E402
-
 read = lambda f: pd.read_csv(ROOT / "results" / f"{f}.csv")
 
 

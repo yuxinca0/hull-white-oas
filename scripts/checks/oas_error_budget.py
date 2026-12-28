@@ -3,7 +3,7 @@
 Question: how much of the OAS (22.67 bp at the BVAL mid) is numerical error, and how does it
 compare with the model and market uncertainty?
 
-Stages (each fits in one short run; results are cached in results/):
+Stages (budget reads the files of the other two):
   grid    OAS re-solved on a family of PDE grids, Delta t halved with Delta x, through and beyond
           the production grid (m = 400, Delta t = 1 day)      -> results/oas_grid_convergence.csv
   checks  domain truncation (OAS re-solved with n_sd = 3 to 9 at the production Delta x and Delta t,
@@ -12,9 +12,7 @@ Stages (each fits in one short run; results are cached in results/):
   budget  spread sensitivity dP/ds, the two numerical error estimates, and the model/market
           ranges, in one table + figure       -> results/oas_error_budget.csv, figures/oas_error_budget.png
 
-Usage: python scripts/oas_error_budget.py grid <m> [<m> ...]   (m in 100, 200, 400, 800, 1600)
-       python scripts/oas_error_budget.py checks
-       python scripts/oas_error_budget.py budget      (after grid and checks)
+Usage: python scripts/checks/oas_error_budget.py [grid | checks | budget]     (default: all)
 
 Numerical error estimates (production grid G0):
   1. Direct: OAS_h on each grid; with second-order convergence OAS_h = OAS* + C h^2, so the
@@ -28,61 +26,42 @@ Numerical error estimates (production grid G0):
 from __future__ import annotations
 
 import sys
-from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.model.calibration import calibrate, calibrate_sigma
+from hwoas.model.calibration import calibrate_sigma
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.roots import brent
 from hwoas.plotting import COLORS, figure, save
-from hwoas.pricing.bonds import load_deep_dive
 from hwoas.pricing.callable_bond import XTOL, market_dirty_price, model_dirty_price, solve_oas
 from hwoas.pricing.pde import Grid
+from hwoas.study import FIG, RES, load_study
 
-ROOT = Path(__file__).resolve().parents[1]
-RES, FIG = ROOT / "results", ROOT / "figures"
 A_RANGE = (0.03, 0.10)          # convention; above every estimate in results/mean_reversion.csv
-END = date(2029, 9, 28)
 M0, DT0 = 400, 1 / 365          # production grid (hwoas.pricing.pde.Grid defaults)
+GRIDS = (100, 200, 400, 800, 1600)
 GRID_CSV = RES / "oas_grid_convergence.csv"
-
-
 CHECKS_CSV = RES / "numerical_checks.csv"
-
-
-def setup():
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    bond, px = load_deep_dive()
-    return curve, bond, px, calibrate(curve, bond.call_dates, END)
 
 
 def grid_for(m: int) -> Grid:
     return Grid(m=m, dt_max=DT0 * M0 / m)      # Delta t refined together with Delta x
 
 
-def stage_grid(ms):
-    curve, bond, px, cal = setup()
-    hw = HullWhite(curve, cal.a, cal.sigma)
+def stage_grid():
+    st = load_study()
+    bond, px, hw = st.bond, st.prices, st.model
     target = market_dirty_price(bond, px["hp_mid"])
     s0 = solve_oas(hw, bond, px["hp_mid"]).oas_bp / 1e4      # production OAS, used as the bracket centre
     rows = []
-    for m in ms:
+    for m in GRIDS:
         g = grid_for(m)
         s = brent(lambda s: model_dirty_price(hw, bond, s, True, g) - target, s0 - 2e-4, s0 + 2e-4, xtol=XTOL)
         rows.append({"m": m, "dt_days": 365 * g.dt_max, "oas_bp": 1e4 * s,
                      "price_at_production_oas": model_dirty_price(hw, bond, s0, True, g)})
         print(rows[-1], flush=True)
     new = pd.DataFrame(rows)
-    if GRID_CSV.exists():
-        old = pd.read_csv(GRID_CSV)
-        new = pd.concat([old[~old["m"].isin(ms)], new])
-    new = new.sort_values("m").reset_index(drop=True)
     d = new["oas_bp"].diff()
     new["oas_change_bp"] = d
     new["oas_change_ratio"] = d.shift(1) / d
@@ -91,8 +70,8 @@ def stage_grid(ms):
 
 
 def stage_checks():
-    curve, bond, px, cal = setup()
-    hw = HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    curve, bond, px, hw = st.curve, st.bond, st.prices, st.model
     target = market_dirty_price(bond, px["hp_mid"])
     s0 = solve_oas(hw, bond, px["hp_mid"]).oas_bp / 1e4
     rows = []
@@ -111,8 +90,8 @@ def stage_checks():
 
 
 def stage_budget():
-    curve, bond, px, cal = setup()
-    hw = HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    curve, bond, px, cal, hw = st.curve, st.bond, st.prices, st.cal, st.model
     conv = pd.read_csv(GRID_CSV).set_index("m")
     base = solve_oas(hw, bond, px["hp_mid"])
     s0 = base.oas_bp / 1e4
@@ -147,7 +126,7 @@ def stage_budget():
     # (type, source, half range, how, OAS low, OAS high)
     rows = [
         ("numerical", "PDE discretization (direct, Richardson)", e_oas_direct,
-         f"|OAS(m=400) - OAS(m=800)| x 4/3", min(o0, o_fine), max(o0, o_fine)),
+         "|OAS(m=400) - OAS(m=800)| x 4/3", min(o0, o_fine), max(o0, o_fine)),
         ("numerical", "PDE discretization (price error / dP/ds)", e_oas_price_based,
          f"|{e_price:.2e}| / {abs(dpds):.4f} per bp", np.nan, np.nan),
         ("numerical", "Root-finding tolerance (Brent)", e_root, "xtol = 1e-12 in s = 1e-8 bp", o0 - e_root, o0 + e_root),
@@ -196,12 +175,10 @@ def stage_budget():
         save(fig, FIG / "oas_error_budget.png")
 
 
+STAGES = {"grid": stage_grid, "checks": stage_checks, "budget": stage_budget}
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1] not in ("grid", "checks", "budget"):
+    if len(sys.argv) > 2 or (len(sys.argv) == 2 and sys.argv[1] not in STAGES):
         sys.exit(__doc__)
-    if sys.argv[1] == "grid":
-        stage_grid([int(v) for v in sys.argv[2:]] or [100, 200, 400, 800])
-    elif sys.argv[1] == "checks":
-        stage_checks()
-    else:
-        stage_budget()
+    for name in sys.argv[1:] or STAGES:
+        STAGES[name]()

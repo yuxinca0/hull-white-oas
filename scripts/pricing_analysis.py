@@ -25,9 +25,7 @@ Usage: python scripts/pricing_analysis.py     (about 2 minutes on 4 cores)
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from datetime import date
 
-import numpy as np
 import pandas as pd
 
 from hwoas.marketdata.sofr import BLOOMBERG
@@ -35,30 +33,14 @@ from hwoas.model.calibration import coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.regression import fit_line
 from hwoas.numerics.roots import brent
-from hwoas.pricing.bonds import SETTLEMENT, CallableBond, semiannual_dates
+from hwoas.pricing.bonds import SETTLEMENT, load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas
-from investor_analysis import RES, BumpedCurve, setup
+from hwoas.study import AXES, RES, BumpedCurve, load_study
 
 CLOSEST = "FHLB 5 06/29/29"
 GAP_START, GAP_END = "2026-11-02", "2026-11-20"
 QUOTES = (99.25, 99.00)           # hypothetical client quotes, not market data
-AXES = ("moneyness_bp", "effective_duration")
 SIGMA_CASES = (1.0, 0.8, 1.2)
-
-
-def load_extended_peers():
-    """The two FHLB callables maturing 4 to 6 months before the target, with BVAL bid, mid and ask."""
-    d = date.fromisoformat
-    out = []
-    for _, r in pd.read_csv(BLOOMBERG / "fhlb_peers_extended_2026-11-23.csv", dtype=str).iterrows():
-        bond = CallableBond(name=r["name"], coupon=float(r["coupon_pct"]) / 100,
-                            coupon_dates=semiannual_dates(d(r["first_coupon_date"]), d(r["maturity"])),
-                            accrual_start=d(r["interest_accrual_date"]),
-                            call_dates=[d(x) for x in r["call_dates"].split(";")],
-                            notice_days=int(r["call_notice_business_days"]))
-        bid, ask = float(r["bval_bid_2026-11-23"]), float(r["bval_ask_2026-11-23"])
-        out.append((bond, {"bid": bid, "ask": ask, "mid": (bid + ask) / 2}))
-    return out
 
 
 def price_gap():
@@ -140,8 +122,8 @@ def challenge(args):
 
 
 def main():
-    curve, a, sigma, bonds = setup()
-    bonds += load_extended_peers()
+    st = load_study()
+    curve, a, sigma, bonds = st.curve, st.cal.a, st.cal.sigma, st.bonds + load_extended_peers()
     names = [b.name for b, _ in bonds]
     gap = price_gap()
     avg = gap.loc[gap["date"].between(GAP_START, GAP_END), "gap"].mean()

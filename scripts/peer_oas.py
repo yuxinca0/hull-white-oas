@@ -13,23 +13,14 @@ Usage: python scripts/peer_oas.py            (compute, then draw)
 from __future__ import annotations
 
 import sys
-from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.model.calibration import calibrate
-from hwoas.model.hull_white import HullWhite
 from hwoas.plotting import COLORS, figure, save
-from hwoas.pricing.bonds import load_deep_dive, load_peers
 from hwoas.pricing.callable_bond import solve_oas, solve_z_spread
+from hwoas.study import FIG, RES, load_study
 
-ROOT = Path(__file__).resolve().parents[1]
-RES, FIG = ROOT / "results", ROOT / "figures"
-END = date(2029, 9, 28)
 SOURCES = {"BVAL bid": "bid", "BVAL mid (HP)": "mid", "BVAL ask": "ask"}
 
 
@@ -40,17 +31,14 @@ def row(bond, cusip, source, clean, oas, z):
 
 
 def compute():
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    main, _ = load_deep_dive()
-    cal = calibrate(curve, main.call_dates, END)
-    hw = HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    main, cal, hw = st.bond, st.cal, st.model
     print(f"a {cal.a:.4f}, sigma {1e4 * cal.sigma:.2f} bp")
 
     dd = pd.read_csv(RES / "oas_deep_dive.csv").set_index("price_source")
     rows = [row(main, "3130BCAL7", src, dd.loc[src, "clean_price"], dd.loc[src, "oas_bp"],
                 dd.loc[src, "z_spread_bp"]) for src in SOURCES]
-    for bond, px in load_peers():
+    for bond, px in st.bonds[1:]:
         for src, key in SOURCES.items():
             oas = solve_oas(hw, bond, px[key]).oas_bp
             z = solve_z_spread(hw, bond, px[key])

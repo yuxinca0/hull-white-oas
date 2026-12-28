@@ -15,29 +15,25 @@ Definitions:
 - noise amplification = max over the 8 FOMC segments of sum_i |d forward / d quote_i|: the largest forward
   error, in bp, if each quote is wrong by up to 1 bp.
 
-Usage: python scripts/compare_short_end.py     (about 1 minute)
+Usage: python scripts/checks/compare_short_end.py     (about 1 minute)
 """
 
 from __future__ import annotations
 
-from datetime import date
 from itertools import combinations
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import (FOMC_UNTIL, SHORT_OIS, formal_inputs, futures, futures_inputs,
-                                    replication_inputs, swaps, year)
+from hwoas.curve.sofr_curve import FOMC_UNTIL, SHORT_OIS, formal_inputs, futures, futures_inputs, replication_inputs, swaps, year
 from hwoas.marketdata import sofr as md
 from hwoas.model.calibration import calibrate
 from hwoas.model.hull_white import HullWhite
 from hwoas.pricing.bonds import load_deep_dive
 from hwoas.pricing.callable_bond import solve_oas, solve_z_spread
+from hwoas.study import END, RES
 
-RES = Path(__file__).resolve().parents[1] / "results"
-END = date(2029, 9, 28)
 LAST_IN_SEGMENT = ("2W", "2M", "3M", "5M", "6M", "8M", "9M", "1Y")
 NEAREST_FOMC = ("2W", "2M", "4M", "5M", "7M", "8M", "10M", "1Y")
 

@@ -9,19 +9,12 @@ Outputs (figures/ and results/):
                                        change between successive grids  (+ results/pde_convergence_ablation.csv).
 4. oas_vs_sigma.png                    OAS vs sigma (a fixed) at the bid, mid and ask prices
                                        (+ results/oas_vs_sigma.csv).
-5. takeaway_convergence_ratios.png  (answer slide)     Error ratio per grid halving of the final scheme (option and
-                                       callable), read from results/pde_convergence_ablation.csv.
-   takeaway_spread.png                 Mid-price Z-spread = OAS + option cost, read from results/oas_deep_dive.csv.
-   takeaway_oas_ranges.png             OAS range by source of uncertainty around the mid OAS, read from
-                                       results/oas_error_budget.csv (run scripts/oas_error_budget.py first).
-
-7. pde_convergence_order.png           Observed convergence order p = log2(ratio) per grid halving for each variant
+5. spread_decomposition.png           Z-spread = OAS + option cost at the bid, mid and ask prices, read from
+                                       results/oas_deep_dive.csv (run scripts/run_callable.py first).
+6. pde_convergence_order.png           Observed convergence order p = log2(ratio) per grid halving for each variant
                                        of figure 3 (option and callable), read from results/pde_convergence_ablation.csv.
 
-6. spread_decomposition.png           Z-spread = OAS + option cost at the bid, mid and ask prices, read from
-                                       results/oas_deep_dive.csv (run scripts/run_callable.py first).
-
-Usage: python scripts/make_figures.py [vcub] [surface] [ablation] [oas] [takeaways] [spread] [order]   (default: all)
+Usage: python scripts/make_figures.py [vcub] [surface] [ablation] [oas] [spread] [order]   (default: all)
 
 Scheme variants in figure 3 (same grids, Delta t halved with Delta x):
 - smoothing = Rannacher start-up steps + cell averaging of kinked payoffs (on/off);
@@ -35,26 +28,18 @@ production solver is unchanged.
 from __future__ import annotations
 
 import sys
-from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs, year
+from hwoas.curve.sofr_curve import year
 from hwoas.marketdata.vols import read_vcub
-from hwoas.model.calibration import calibrate
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.linalg import solve_tridiagonal
-from hwoas.plotting import BENCHMARK, COLORS, MODEL, figure, save
-from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive
+from hwoas.plotting import COLORS, MODEL, figure, save
 from hwoas.pricing.callable_bond import bond_events, solve_oas
 from hwoas.pricing.pde import Event, Grid, cashflow, solve
-
-ROOT = Path(__file__).resolve().parents[1]
-RES, FIG = ROOT / "results", ROOT / "figures"
-END = date(2029, 9, 28)
+from hwoas.study import FIG, RES, load_study
 
 
 def pde_variant(model, events, spread=0.0, grid=Grid(), exact_f=True, record=None, theta=0.5):
@@ -303,89 +288,6 @@ def fig_oas_sigma(curve, bond, px, a, sigma):
     return df
 
 
-def fig_takeaways():
-    """Two summary figures for the answer slide (slide 2), from results already on disk."""
-    ab = pd.read_csv(RES / "pde_convergence_ablation.csv")
-    fin = ab[ab["variant"] == "CN + both (final)"].set_index("m")
-    ms = list(fin.index)
-    steps = [f"{ms[i - 1]}→{ms[i]}" for i in range(1, len(ms))]
-    euro = fin["euro_ratio"].values[1:]
-    call = fin["callable_ratio"].values[1:]          # first entry NaN: needs two differences
-    with figure(figsize=(5.8, 4.1)) as fig:
-        ax = fig.add_subplot(111)
-        xx = np.arange(len(steps))
-        w = 0.36
-        b1 = ax.bar(xx - w / 2 - 0.01, euro, w, color=COLORS["model"], label="Option vs closed form")
-        b2 = ax.bar(xx + w / 2 + 0.01, call, w, color="#7aa0d6", label="Callable, successive grids")
-        for bars, vals in ((b1, euro), (b2, call)):
-            for r, v in zip(bars, vals):
-                if np.isfinite(v):
-                    ax.text(r.get_x() + r.get_width() / 2, v + 0.08, f"{v:.2f}", ha="center", va="bottom",
-                            fontsize=9, color=COLORS["note"])
-        xr = len(steps) - 0.45
-        ax.axhline(4.0, color=COLORS["red"], lw=1.0, ls="--")
-        ax.text(xr + 0.05, 4.0, "4 = second\norder", ha="left", va="center", fontsize=9, color=COLORS["red"])
-        ax.axhline(2.0, color=COLORS["guide"], lw=0.8, ls=":")
-        ax.text(xr + 0.05, 2.0, "2 = first\norder", ha="left", va="center", fontsize=9, color=COLORS["muted"])
-        ax.set_xticks(xx, steps)
-        ax.set(xlim=(-0.6, xr), ylim=(0, 5.0), ylabel="Error ratio per halving",
-               xlabel="Grid refinement m")
-        ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
-        save(fig, FIG / "takeaway_convergence_ratios.png")
-
-    bud = pd.read_csv(RES / "oas_error_budget.csv").dropna(subset=["oas_low_bp"])
-    keep = {"sigma +- 20% (stress)": "σ ± 20% (stress)",
-            "BVAL bid/ask price": "BVAL bid / ask",
-            "sigma +- calibration RMSE": "σ ± calibration RMSE",
-            "a = 0.03 to 0.10 (sigma recalibrated)": "a = 0.03 to 0.10",
-            "PDE discretization (direct, Richardson)": "PDE grid error"}
-    bud = bud[bud["source"].isin(keep)].copy()
-    bud["width"] = bud["oas_high_bp"] - bud["oas_low_bp"]
-    bud = bud.sort_values("width")                    # widest at the top
-    base = float(bud["oas_base_bp"].iloc[0])
-    with figure(figsize=(5.8, 4.1)) as fig:
-        ax = fig.add_subplot(111)
-        y = np.arange(len(bud))
-        ax.barh(y, bud["width"], left=bud["oas_low_bp"], height=0.55, color=COLORS["model"])
-        for yi, lo, hi in zip(y, bud["oas_low_bp"], bud["oas_high_bp"]):
-            if hi - lo > 1.5:
-                ax.text(lo - 0.4, yi, f"{lo:.1f}", ha="right", va="center", fontsize=9, color=COLORS["note"])
-                ax.text(hi + 0.4, yi, f"{hi:.1f}", ha="left", va="center", fontsize=9, color=COLORS["note"])
-            else:
-                ax.text(hi + 0.4, yi, f"{lo:.2f}–{hi:.2f}", ha="left", va="center", fontsize=9, color=COLORS["note"])
-        ax.axvline(base, color=COLORS["red"], lw=1.0, ls="--")
-        ax.text(base, len(bud) - 0.45, f"mid OAS {base:.1f} bp", ha="center", va="bottom", fontsize=9,
-                color=COLORS["red"], bbox=dict(facecolor="white", edgecolor="none", pad=1))
-        ax.set_yticks(y, [keep[s] for s in bud["source"]])
-        ax.set(xlim=(5, 41), ylim=(-0.6, len(bud) - 0.1), xlabel="OAS (bp)")
-        save(fig, FIG / "takeaway_oas_ranges.png")
-
-
-def fig_takeaway_spread():
-    """Answer slide: mid-price Z-spread = OAS + option cost, from results/oas_deep_dive.csv."""
-    d = pd.read_csv(RES / "oas_deep_dive.csv").set_index("price_source").loc["BVAL mid (HP)"]
-    o, c, z = d["oas_bp"], d["option_cost_bp"], d["z_spread_bp"]
-    with figure(figsize=(5.8, 2.9)) as fig:
-        ax = fig.add_subplot(111)
-        ax.barh(0, o, height=0.5, color=COLORS["model"])
-        ax.barh(0, c, left=o, height=0.5, color=COLORS["benchmark"])
-        ax.text(o / 2, 0, f"{o:.1f}", ha="center", va="center", fontsize=13, color="white", fontweight="bold")
-        ax.text(o + c / 2, 0, f"{c:.1f}", ha="center", va="center", fontsize=13, color=COLORS["note"],
-                fontweight="bold")
-        ax.text(o / 2, -0.42, "OAS", ha="center", va="top", fontsize=10.5, color=COLORS["model"])
-        ax.text(o + c / 2, -0.42, "Option cost\n(issuer's call)", ha="center", va="top", fontsize=10.5,
-                color=COLORS["muted"])
-        # bracket over the whole bar: Z-spread
-        yb = 0.42
-        ax.plot([0, 0, z, z], [yb - 0.06, yb, yb, yb - 0.06], color=COLORS["note"], lw=1.0)
-        ax.text(z / 2, yb + 0.05, f"Z-spread {z:.1f} bp", ha="center", va="bottom", fontsize=10.5,
-                color=COLORS["note"])
-        ax.set(xlim=(0, 75), ylim=(-0.85, 0.75), xlabel="Spread over the SOFR zero curve, mid price (bp)")
-        ax.set_yticks([])
-        ax.spines["left"].set_visible(False)
-        save(fig, FIG / "takeaway_spread.png")
-
-
 def fig_spread_decomposition():
     """Z-spread = OAS + option cost at the bid, mid and ask prices, from results/oas_deep_dive.csv."""
     d = pd.read_csv(RES / "oas_deep_dive.csv").set_index("price_source")
@@ -447,33 +349,23 @@ def fig_convergence_order():
 
 def main():
     RES.mkdir(exist_ok=True)
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    bond, px = load_deep_dive()
-    cal = calibrate(curve, bond.call_dates, END)
-    sws = cal.swaptions
-    hw = HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    curve, cal, bond, px, hw = st.curve, st.cal, st.bond, st.prices, st.model
     s = solve_oas(hw, bond, px["hp_mid"]).oas_bp / 1e4
     print(f"a {cal.a:.4f}, sigma {1e4 * cal.sigma:.2f} bp, OAS {1e4 * s:.2f} bp")
-    which = set(sys.argv[1:]) or {"vcub", "surface", "ablation", "oas", "takeaways", "spread", "order"}
-    if which <= {"takeaways", "spread", "order"}:
+    which = set(sys.argv[1:]) or {"vcub", "surface", "ablation", "oas", "spread", "order"}
+    if which <= {"spread", "order"}:
         if "order" in which:
             fig_convergence_order()
-        if "takeaways" in which:
-            fig_takeaways()
-            fig_takeaway_spread()
         if "spread" in which:
             fig_spread_decomposition()
         return
     if "vcub" in which:
-        fig_vcub(sws)
+        fig_vcub(cal.swaptions)
     if "surface" in which:
         print(fig_value_surface(hw, bond, s).to_string(index=False), flush=True)
     if "ablation" in which:
         print(fig_ablation(hw, bond, s).to_string(index=False), flush=True)
-    if "takeaways" in which:
-        fig_takeaways()
-        fig_takeaway_spread()
     if "spread" in which:
         fig_spread_decomposition()
     if "order" in which:

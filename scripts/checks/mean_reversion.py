@@ -12,29 +12,22 @@ Outputs (results/):
 
 Near cells = VCUB expiries 9M, 1Y, 2Y, 3Y x tenors 1Y, 2Y, 3Y.
 
-Usage: python scripts/mean_reversion.py     (about 1 minute on 4 cores)
+Usage: python scripts/checks/mean_reversion.py     (about 1 minute on 4 cores)
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.model.calibration import (A_EXPIRIES, A_TENORS, calibrate_mean_reversion, calibrate_sigma,
-                                     coterminal_swaptions, vcub_swaptions)
+from hwoas.model.calibration import A_EXPIRIES, A_TENORS, calibrate_mean_reversion, calibrate_sigma, coterminal_swaptions, vcub_swaptions
 from hwoas.model.hull_white import HullWhite
-from hwoas.pricing.bonds import load_deep_dive
 from hwoas.pricing.callable_bond import solve_oas
+from hwoas.study import END, RES, load_study
 
-RES = Path(__file__).resolve().parents[1] / "results"
-END = date(2029, 9, 28)
 LONG = ("1Y", "2Y", "3Y", "4Y", "5Y", "7Y", "10Y")
 SHIFTS = (-10, -5, -2, 0, 2, 5, 10)       # bp
 
@@ -77,10 +70,8 @@ def shift_job(args):
 
 
 def main():
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    bond, px = load_deep_dive()
-    clean = px["hp_mid"]
+    st = load_study()
+    curve, bond, clean = st.curve, st.bond, st.prices["hp_mid"]
     cases = [(n, c, None) for n, c in samples().items()] + [(f"a = {a} (fixed)", None, a) for a in (0.01, 0.03, 0.05)]
     fit = calibrate_mean_reversion(curve, vcub_swaptions())
     with ProcessPoolExecutor() as ex:

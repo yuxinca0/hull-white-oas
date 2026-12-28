@@ -18,8 +18,14 @@ from scipy.stats import norm
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs
 from hwoas.marketdata.vols import atm_normal_vol, read_vcub
-from hwoas.model.calibration import (calibrate, calibrate_mean_reversion, calibrate_sigma, coterminal_swaptions,
-                                     model_normal_vol, vcub_swaptions)
+from hwoas.model.calibration import (
+    calibrate,
+    calibrate_mean_reversion,
+    calibrate_sigma,
+    coterminal_swaptions,
+    model_normal_vol,
+    vcub_swaptions,
+)
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.roots import newton_1d
 
@@ -40,11 +46,13 @@ def hw(curve):
     return HullWhite(curve, 0.03, 0.012)
 
 
+@pytest.mark.bloomberg
 def test_bond_reconstruction_fits_curve(hw):
     T = np.array([0.5, 1.0, 2.7, 10.0, 30.0])
     assert np.allclose(hw.zcb(0.0, T, 0.0), hw.P0(T), rtol=1e-14)
 
 
+@pytest.mark.bloomberg
 def test_zcb_option_put_call_parity(hw):
     T, S, K = 0.85, 2.85, 0.92
     lhs = hw.zcb_option(T, S, K, True) - hw.zcb_option(T, S, K, False)
@@ -60,6 +68,7 @@ def forward_measure_price(hw, T, t, c):
     return hw.P0(T) * quad(payoff, m - 12 * sd, m + 12 * sd, epsabs=1e-13, limit=400)[0]
 
 
+@pytest.mark.bloomberg
 @pytest.mark.parametrize("i", [0, 3, 7])
 def test_jamshidian_matches_numerical_integration(hw, i):
     sw = coterminal_swaptions(CALLS, END)[i]
@@ -70,6 +79,7 @@ def test_jamshidian_matches_numerical_integration(hw, i):
     assert jam == pytest.approx(forward_measure_price(hw, sw.expiry, sw.pay_times, c), rel=1e-7)
 
 
+@pytest.mark.bloomberg
 def test_atm_payer_equals_receiver(hw):
     sw = coterminal_swaptions(CALLS, END)[0]
     K = sw.forward_rate(hw)
@@ -78,6 +88,7 @@ def test_atm_payer_equals_receiver(hw):
     assert p == pytest.approx(r, rel=1e-10)
 
 
+@pytest.mark.bloomberg
 def test_vcub_interpolation_hits_grid():
     E, T, V = read_vcub()
     assert V.shape == (19, 12)
@@ -86,6 +97,7 @@ def test_vcub_interpolation_hits_grid():
     assert atm_normal_vol(0.5, 0.25) == pytest.approx(V[2, 0])         # tenor below 1Y -> 1Y column
 
 
+@pytest.mark.bloomberg
 def test_sigma_calibration(curve):
     cal = calibrate_sigma(curve, 0.03, coterminal_swaptions(CALLS, END))
     assert 0.0115 < cal.sigma < 0.0130
@@ -99,6 +111,7 @@ def with_model_vols(curve, a, sigmas):
     return [replace(s, market_vol=model_normal_vol(HullWhite(curve, a, sigmas[i // 3]), s)) for i, s in enumerate(sws)]
 
 
+@pytest.mark.bloomberg
 def test_vcub_swaptions_read_the_quoted_cells():
     sws = vcub_swaptions()
     assert [s.label for s in sws[:4]] == ["9M x 1Y", "9M x 2Y", "9M x 3Y", "1Y x 1Y"]
@@ -107,6 +120,7 @@ def test_vcub_swaptions_read_the_quoted_cells():
     assert [len(s.taus) for s in sws] == [1, 2, 3] * 4
 
 
+@pytest.mark.bloomberg
 @pytest.mark.parametrize("a", [0.02, 0.0854, 0.15])
 def test_mean_reversion_recovered_from_model_vols(curve, a):
     """V2: vols produced by the model with a known a and four different sigmas."""
@@ -116,12 +130,15 @@ def test_mean_reversion_recovered_from_model_vols(curve, a):
     assert np.allclose(fit.sigmas, sig, rtol=1e-6)
 
 
+@pytest.mark.bloomberg
 def test_sigma_recovered_from_model_vols(curve):
     m = HullWhite(curve, 0.0854, 0.0131)
     sws = [replace(s, market_vol=model_normal_vol(m, s)) for s in coterminal_swaptions(CALLS, END)]
     assert calibrate_sigma(curve, 0.0854, sws).sigma == pytest.approx(0.0131, rel=1e-9)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 @pytest.mark.parametrize("by_expiry", [True, False])
 def test_mean_reversion_matches_scipy_least_squares(curve, by_expiry):
     """Benchmark: scipy.optimize.least_squares on the market vols; the start value does not matter."""
@@ -139,11 +156,14 @@ def test_mean_reversion_matches_scipy_least_squares(curve, by_expiry):
         assert fit.rmse_bp == pytest.approx(np.sqrt(np.mean(ref.fun ** 2)), rel=1e-8)
 
 
+@pytest.mark.bloomberg
 def test_mean_reversion_needs_two_tenors(curve):
     with pytest.raises(ValueError):
         calibrate_mean_reversion(curve, vcub_swaptions(("1Y", "2Y"), (2,)))
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_production_calibration(curve):
     cal = calibrate(curve, CALLS, END)
     assert cal.a == cal.a_fit.a == pytest.approx(0.0854, abs=5e-4)
@@ -152,6 +172,8 @@ def test_production_calibration(curve):
     assert cal.rmse_bp < 1.3
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_stored_mean_reversion_results(curve):
     d = pd.read_csv(ROOT / "results" / "mean_reversion.csv").set_index("case")
     assert d.loc["near cells (used)", "a"] == pytest.approx(calibrate(curve, CALLS, END).a, abs=1e-4)

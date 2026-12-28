@@ -20,7 +20,7 @@ Definitions:
   about zero of the prediction itself (slope 1).
 - overlay: receiver swaption struck at the money, expiry = first call date, swap to maturity; notional matches the vega.
 
-Usage: python scripts/hedge_checks.py [duration | backtest | curve_moves | rebalancing | overlay]     (all: about 3 minutes on 4 cores)
+Usage: python scripts/checks/hedge_checks.py [duration | backtest | curve_moves | rebalancing | overlay]     (all: about 3 minutes on 4 cores)
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+from oas_checks import shifted_curve, tenor_years
 
 from hwoas.curve.bootstrap import bootstrap
 from hwoas.curve.sofr_curve import formal_inputs
@@ -41,12 +42,11 @@ from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.gaussian import GaussianModel
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.linalg import lu_factor, lu_solve
+from hwoas.pricing.bonds import load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price
 from hwoas.pricing.conventions import flows_to, modified_duration, yield_from_price
 from hwoas.pricing.quadrature import QuadraturePricer, solve_oas_quadrature
-from investor_analysis import FACE, KEYS, RES, ROOT, TRADE, setup
-from oas_checks import shifted_curve, tenor_years
-from pricing_analysis import load_extended_peers
+from hwoas.study import FACE, KEYS, RES, TRADE, TREASURY, load_study
 
 N = 201
 COLUMNS = ("1 Mo", "3 Mo", "6 Mo", "1 Yr", "2 Yr", "3 Yr", "5 Yr")
@@ -67,7 +67,7 @@ class MovedCurve:
 
 def treasury_history() -> pd.DataFrame:
     """Treasury par yields at NODES in bp, up to the trade date."""
-    return 100 * filter_point_in_time(read_raw(ROOT / "data/raw/treasury/daily-treasury-rates-2026.csv"), TRADE)[list(COLUMNS)]
+    return 100 * filter_point_in_time(read_raw(TREASURY), TRADE)[list(COLUMNS)]
 
 
 def bval_mids() -> pd.DataFrame:
@@ -108,8 +108,8 @@ def duration(pos: Position, up: float, down: float, h: float) -> float:
 
 @lru_cache(maxsize=1)
 def deep_dive():
-    curve, a, sigma, bonds = setup()
-    return Position(curve, a, sigma, bonds[0][0], bonds[0][1]["mid"]), bonds
+    st = load_study()
+    return Position(st.curve, st.cal.a, st.cal.sigma, st.bond, st.prices["hp_mid"]), st.bonds
 
 
 def flat(h: float) -> np.ndarray:

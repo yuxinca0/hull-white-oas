@@ -27,49 +27,19 @@ from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs
 from hwoas.marketdata.treasury import extract_trade_date, filter_point_in_time, read_raw
-from hwoas.model.calibration import calibrate, calibrate_sigma, coterminal_swaptions
+from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.linalg import lu_factor, lu_solve
 from hwoas.numerics.roots import brent
-from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive, load_peers
+from hwoas.pricing.bonds import SETTLEMENT
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
 from hwoas.pricing.conventions import flows_to, yield_from_price
-
-ROOT = Path(__file__).resolve().parents[1]
-RES = ROOT / "results"
-END, TRADE = date(2029, 9, 28), pd.Timestamp("2026-11-23")
-KEYS = (1.0, 2.0, 3.0)
-FACE = 10e6                       # hedge figures are quoted for USD 10 million face
-
-
-class BumpedCurve:
-    """Curve with zero rates raised by bp * w(t); w = 1 (key None) or the hat function of one key tenor."""
-
-    def __init__(self, base, bp, key=None):
-        self.base, self.d, self.key = base, bp / 1e4, key
-
-    def df(self, t):
-        t = np.asarray(t, dtype=float)
-        w = 1.0 if self.key is None else np.interp(t, KEYS, [float(k == self.key) for k in KEYS])
-        return self.base.df(t) * np.exp(-self.d * w * t)
-
-
-def setup():
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    main, px = load_deep_dive()
-    cal = calibrate(curve, main.call_dates, END)
-    bonds = [(main, {"bid": px["bid"], "mid": px["hp_mid"], "ask": px["ask"]})] + load_peers()
-    return curve, cal.a, cal.sigma, bonds
+from hwoas.study import END, FACE, KEYS, RES, TRADE, TREASURY, BumpedCurve, load_study
 
 
 def oas_job(args):
@@ -86,7 +56,7 @@ def value_job(args):
     z = solve_z_spread(hw, bond, clean)
     end = bond.coupon_dates[-1]
     y = yield_from_price(*flows_to(bond, end), dirty)
-    raw = read_raw(ROOT / "data/raw/treasury/daily-treasury-rates-2026.csv")
+    raw = read_raw(TREASURY)
     ust = extract_trade_date(filter_point_in_time(raw, TRADE), TRADE)
     y_ust = float(np.interp((end - SETTLEMENT).days / 365.25, ust["tenor_years"], ust["par_yield"]))
     fwd = coterminal_swaptions(bond.call_dates[:1], end)[0].forward_rate(hw)
@@ -153,7 +123,8 @@ def switches(rob, main):
 
 
 def main():
-    curve, a, sigma, bonds = setup()
+    st = load_study()
+    curve, a, sigma, bonds = st.curve, st.cal.a, st.cal.sigma, st.bonds
     deep, px = bonds[0]
     cases = [("base", 1.0, 0.0), ("sigma x 0.8", 0.8, 0.0), ("sigma x 1.2", 1.2, 0.0),
              ("threshold 0.25", 1.0, 0.25), ("threshold 0.5", 1.0, 0.5)]

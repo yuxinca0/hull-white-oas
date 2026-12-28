@@ -22,7 +22,7 @@ Definitions:
                       for a bond with coupon (coupon - c) discounted at SOFR, c = spread of the floating leg in bp
   `cost` uses the OAS of the base case to find the rule.
 
-Usage: python scripts/pde_checks.py [numerics | notice | behaviour]     (all stages: about 4 minutes on 4 cores)
+Usage: python scripts/checks/pde_checks.py [numerics | notice | behaviour]     (all stages: about 4 minutes on 4 cores)
 """
 
 from __future__ import annotations
@@ -32,34 +32,24 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs, year
+from hwoas.curve.sofr_curve import year
 from hwoas.marketdata.vols import atm_normal_vol
-from hwoas.model.calibration import calibrate, calibrate_sigma, coterminal_swaptions
+from hwoas.model.calibration import calibrate_sigma, coterminal_swaptions
 from hwoas.model.gaussian import GaussianModel
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.roots import brent
-from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive, load_peers
+from hwoas.pricing.bonds import SETTLEMENT
 from hwoas.pricing.callable_bond import bond_events, market_dirty_price, solve_oas
 from hwoas.pricing.pde import Event, Grid, cashflow, solve
 from hwoas.pricing.quadrature import solve_oas_quadrature
+from hwoas.study import END, RES, load_study
 
-RES = Path(__file__).resolve().parents[1] / "results"
-END = date(2029, 9, 28)
 RULES = [("base", 0.0), ("probability", 0.9), ("probability", 0.75), ("probability", 0.5),
          ("cost", 0.1), ("cost", 0.25), ("cost", 0.375), ("swap", 0.0), ("swap", 20.0), ("swap", 50.0)]
-
-
-def setup():
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    bond, px = load_deep_dive()
-    return curve, bond, px["hp_mid"], calibrate(curve, bond.call_dates, END)
 
 
 def oas_bp(model, bond, clean, price0) -> float:
@@ -139,8 +129,8 @@ def jump_table(curve, model, bond, clean, ms=(100, 200, 400)):
 
 
 def stage_numerics():
-    curve, bond, clean, cal = setup()
-    hw = HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    curve, bond, clean, cal, hw = st.curve, st.bond, st.prices["hp_mid"], st.cal, st.model
     boundary_table(hw, bond, clean).to_csv(RES / "pde_boundary.csv", index=False, float_format="%.8f")
     jump_table(curve, hw, bond, clean).to_csv(RES / "pde_jump_nodes.csv", index=False, float_format="%.8f")
     repair_table(hw, bond, clean).to_csv(RES / "pde_kink_repairs.csv", index=False, float_format="%.6e")
@@ -195,7 +185,8 @@ def calibrate_sigma_notice(curve, a: float, bond, end: date, tol: float = 1e-9) 
 
 
 def stage_notice():
-    curve, bond, clean, cal = setup()
+    st = load_study()
+    curve, bond, clean, cal = st.curve, st.bond, st.prices["hp_mid"], st.cal
     both = calibrate_sigma(curve, cal.a, coterminal_swaptions([bond.notice_date(d) for d in bond.call_dates], END))
     cases = [("call date (production)", cal.sigma, cal.rmse_bp),
              ("notice date, swap from call date", *calibrate_sigma_notice(curve, cal.a, bond, END)),
@@ -252,9 +243,9 @@ def rule_job(args):
 
 
 def stage_behaviour():
-    curve, bond, clean, cal = setup()
-    bonds = [(bond, clean)] + [(b, p["mid"]) for b, p in load_peers()]
-    hw = HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    curve, cal, hw = st.curve, st.cal, st.model
+    bonds = [(b, p["mid"]) for b, p in st.bonds]
     base = [solve_oas(hw, b, c).oas_bp for b, c in bonds]
     with ProcessPoolExecutor() as ex:
         res = list(ex.map(rule_job, [(curve, cal.a, cal.sigma, b, c, o) for (b, c), o in zip(bonds, base)]))

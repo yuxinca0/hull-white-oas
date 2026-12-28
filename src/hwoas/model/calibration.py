@@ -52,7 +52,6 @@ def coterminal_swaptions(call_dates: list[date], end: date) -> list[Swaption]:
         while add_months(end, -12 * k) > cd:
             ends.insert(0, add_months(end, -12 * k))
             k += 1
-        starts = [cd] + ends[:-1]
         adj = [modified_following(d) for d in ends]
         st = [cd] + adj[:-1]
         out.append(Swaption(

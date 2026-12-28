@@ -1,54 +1,31 @@
 """Part II and III results for FHLB 5 09/28/29 on 2026-11-23.
 
 Outputs (results/): hw_calibration.csv, oas_deep_dive.csv (OAS, Z-spread, option cost), pde_convergence.csv,
-oas_sensitivity.csv, price_vs_shift.csv; figures/: calibration_fit.png,
+oas_sensitivity.csv, price_vs_shift.csv, risk_deep_dive.csv (duration, convexity); figures/: calibration_fit.png,
 pde_convergence.png, price_vs_shift.png.
 """
 
 from __future__ import annotations
 
-from datetime import date
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs, year
-from hwoas.model.calibration import calibrate, calibrate_sigma
+from hwoas.curve.sofr_curve import year
+from hwoas.model.calibration import calibrate_sigma
 from hwoas.model.hull_white import HullWhite
-from hwoas.plotting import BENCHMARK, COLORS, KNOT, MODEL, figure, save
-from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive
-from hwoas.pricing.callable_bond import bond_events, market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
+from hwoas.plotting import BENCHMARK, COLORS, MODEL, figure, save
+from hwoas.pricing.bonds import SETTLEMENT
+from hwoas.pricing.callable_bond import model_dirty_price, solve_oas, solve_z_spread
 from hwoas.pricing.pde import Event, Grid, cashflow, solve
-
-ROOT = Path(__file__).resolve().parents[1]
-RES, FIG = ROOT / "results", ROOT / "figures"
-END = date(2029, 9, 28)
-
-
-class ShiftedCurve:
-    """Curve with every zero rate shifted by `bp` (parallel shift of TR by bp * t)."""
-
-    def __init__(self, base, bp):
-        self.base, self.d = base, bp / 1e4
-
-    def df(self, t):
-        t = np.asarray(t, dtype=float)
-        return self.base.df(t) * np.exp(-self.d * t)
-
-    def forward(self, t):
-        return self.base.forward(t) + self.d
+from hwoas.study import FIG, RES, BumpedCurve, load_study
 
 
 def main():
     RES.mkdir(exist_ok=True)
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    bond, px = load_deep_dive()
+    st = load_study()
+    curve, cal, bond, px = st.curve, st.cal, st.bond, st.prices
 
     # ---- Part II: calibration
-    cal = calibrate(curve, bond.call_dates, END)
     a_hat, sws = cal.a, cal.swaptions
     hw = HullWhite(curve, a_hat, cal.sigma)
     pd.DataFrame({"swaption": [s.label for s in sws], "expiry_years": [s.expiry for s in sws],
@@ -72,15 +49,14 @@ def main():
 
     # ---- effective duration and convexity at fixed OAS (+-25 bp parallel zero-rate shift)
     def price(bp, callable_=True, sigma=cal.sigma, a=a_hat):
-        return model_dirty_price(HullWhite(ShiftedCurve(curve, bp), a, sigma), bond, s, callable_)
+        return model_dirty_price(HullWhite(BumpedCurve(curve, bp), a, sigma), bond, s, callable_)
 
-    h = 25.0
+    h, rows_dc = 25.0, []
     for name, cb in [("callable", True), ("bullet", False)]:
         p0, pu, pdn = price(0, cb), price(h, cb), price(-h, cb)
         dur = (pdn - pu) / (2 * p0 * h / 1e4)
         conv = (pdn + pu - 2 * p0) / (p0 * (h / 1e4) ** 2)
         print(f"{name:8s}: price {p0:.4f}, effective duration {dur:.3f}, effective convexity {conv:.1f}")
-        rows_dc = rows_dc if "rows_dc" in dir() else []
         rows_dc.append({"bond": name, "dirty_price": p0, "effective_duration": dur, "effective_convexity": conv})
     pd.DataFrame(rows_dc).to_csv(RES / "risk_deep_dive.csv", index=False, float_format="%.4f")
 

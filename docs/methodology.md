@@ -1,13 +1,33 @@
 # Methodology
 
+## How to read this document
+
+Start with this table. Each row links to a section with the same eight parts: purpose, overview, data, specification, rationale, alternatives, assumptions and limitations, testing.
+
+| Component | What is done | Strongest check | Largest limitation |
+|---|---|---|---|
+| [Curve: bootstrap](#12-bootstrap) | 25 SOFR OIS quotes solved together by Newton's method; short-end forwards step only on FOMC days | Same method reproduces Bloomberg's discount factors to $7.5 \times 10^{-7}$ up to 20Y | A 1 bp error in every quote can move a single forward by up to 14.7 bp |
+| [Curve: interpolation](#13-interpolation) | $TR(0,T)$ linear up to 3Y, cubic spline beyond | Four variants compared; every curve reprices its inputs | The 3Y cutoff is a judgment |
+| [Hull-White calibration](#part-ii-hull-white-model-and-calibration) | $a$ = 0.0854 from 12 swaptions near the bond, then $\sigma$ = 131.46 bp from the 8 co-terminal swaptions | Known parameters recovered; $a$ stays in 0.079–0.092 when one expiry or tenor is left out | At-the-money vols only; the call strike is 50 to 66 bp out of the money |
+| [PDE solver](#crank-nicolson-pde-solver) | Crank-Nicolson with cell averaging and Rannacher steps | OAS of 22.6886 bp from the PDE extrapolated to zero grid size and from quadrature | Both methods share the curve, the parameters and the one-factor model |
+| [Call decision](#call-decision-and-notice-period) | Decided on the notice date, 5 business days before the call date | One call date with notice agrees with a closed form to $1.4 \times 10^{-5}$ per 100 | The issuer is assumed to call optimally; half of the calls missed would add 8.5 bp |
+| [OAS definition](#oas-definition-benchmark-and-spread-decomposition), [root finding](#oas-root-finding) | Constant spread over the SOFR short rate, solved by Brent's method | Z-spread and OAS agree with SciPy's root finder | Curve and bond prices are not from the same moment (up to 3 bp); not yet compared with Bloomberg's OAS |
+| [Duration](#duration-street-convention-vs-model), [checks](#duration-and-hedge-checks) | Effective duration 1.66 years against 2.60 by yield to worst | Slope of actual on predicted daily price changes 0.93 (standard error 0.15) | 15 daily changes of evaluated prices |
+| [Peers](#peer-relative-value), [relative value and hedge](#investor-analysis-ranking-relative-value-and-hedge) | OAS of four FHLB callables; hedge with 1Y, 2Y and 3Y swaps | The bond has the lowest OAS in every case tested | Four bonds on one date; bid–ask ranges overlap |
+| [Price from comparable bonds](#pricing-from-comparable-bonds), [checks](#checks-of-the-price-from-comparables) | Line of OAS on moneyness through five bonds: 99.26 against a market mid of 99.38 | Leave-one-out errors inside half the bid–ask spread for all five bonds on 11/23, for 70 of 80 over 16 dates | All prices are BVAL evaluations, not trades |
+
+**Status.** Parts I to III are implemented. A lattice (tree) and Monte Carlo pricing are not implemented, and Part IV (agency MBS) is not written.
+
+---
+
 ## 0. Overview
 
 | Part | Component | Input | Output |
 |---|---|---|---|
 | I | Yield curve construction | SOFR OIS swap quotes on the trade date | Discount factors, zero and forward rates at any maturity |
 | II | Hull-White model and calibration | Yield curve, swaption volatilities | Calibrated mean reversion and volatility |
-| III | Callable bond pricing | Hull-White model, bond terms, market prices | Price, OAS, duration, convexity (tree, PDE, Monte Carlo) |
-| IV | Mortgage pass-through OAS | Hull-White model, pool data, TBA price | Fair price, pay-up, OAS, risk measures |
+| III | Callable bond pricing | Hull-White model, bond terms, market prices | Price, OAS, duration, convexity (PDE; checked by quadrature) |
+| IV | Mortgage pass-through OAS (not implemented) | Hull-White model, pool data, TBA price | Fair price, pay-up, OAS, risk measures |
 
 **Notation.** Time is measured in years from the trade date T = 2026-11-23. Rates are continuously compounded.
 
@@ -32,7 +52,7 @@ Verification comes first: if the code does not do what the specification says, j
 | Layer | What it checks | Example | Where |
 |---|---|---|---|
 | V1. Property tests | Properties that must hold for any input | Interpolated curve passes through every knot; forward continuous at the cutoff; $\int_0^T f\,du = TR(T)$ | `tests/` |
-| V2. Known-answer tests | Agreement with closed forms or known parameters | Tree and PDE prices of a non-callable bond converge to the closed form; calibration recovers a known $\sigma$ from synthetic quotes | `tests/` |
+| V2. Known-answer tests | Agreement with closed forms or known parameters | PDE prices of a non-callable bond converge to the closed form; calibration recovers a known $\sigma$ from synthetic quotes | `tests/` |
 | V3. Real-data checks | Sensible results on the 2026-11-23 data | Every curve instrument reprices to its quote; forwards stay positive; the curve's sensitivity to each quote agrees with bump-and-rebuild | `tests/`, `results/validation.md` |
 
 #### iii. Validation: four kinds of evidence
@@ -40,14 +60,14 @@ Verification comes first: if the code does not do what the specification says, j
 | Kind | Question | Where in this project |
 |---|---|---|
 | Conceptual soundness | Is the design justified by theory, practice and the literature? | Rationale section of each component |
-| Benchmarking | Do alternative methods or external sources give similar answers? | Alternatives section of each component; `scripts/compare_*.py`; tree vs PDE vs Monte Carlo; Bloomberg OAS |
-| Outcomes analysis | Do model outputs match what actually happened? | Prepayment backtest; leave-one-out valuation of the callable cross-section; price roll-forward accuracy |
-| Sensitivity analysis | How much do results move when assumptions change? | Volatility $\sigma$, mean reversion $a$, interpolation cutoff, prepayment S-curve parameters |
+| Benchmarking | Do alternative methods or external sources give similar answers? | Alternatives section of each component; `scripts/checks/compare_*.py`; PDE vs quadrature. Planned: Bloomberg OAS |
+| Outcomes analysis | Do model outputs match what actually happened? | Daily price changes against model predictions; leave-one-out valuation of the callable cross-section. Planned: prepayment backtest |
+| Sensitivity analysis | How much do results move when assumptions change? | Volatility $\sigma$, mean reversion $a$, interpolation cutoff, call rules, curve timing |
 
 #### iv. Evidence and reproduction
 
-- Evidence: `tests/`, `scripts/compare_*.py`, `results/validation.md`, `figures/`.
-- Reproduce: `python -m pytest` runs all tests; `python run_all.py` rebuilds every result and regenerates `results/validation.md`.
+- Evidence: `tests/`, `scripts/checks/compare_*.py`, `results/validation.md`, `figures/`.
+- Reproduce: `python -m pytest` runs all tests; `python run_all.py` rebuilds the headline results, `python run_all.py --all` every file in `results/` and `figures/`, and `python run_all.py --check` compares a new run with the stored files. `results/validation.md` is filled in by hand.
 
 ---
 
@@ -65,7 +85,7 @@ Verification comes first: if the code does not do what the specification says, j
 
 ### 1.2 Bootstrap
 
-Code: `src/hwoas/curve/bootstrap.py` (solver), `src/hwoas/curve/instruments.py` (pricing equations and constraints), `src/hwoas/curve/sofr_curve.py` (inputs, knots and constraints), `scripts/compare_short_end.py` (comparison of short-end constructions), `src/hwoas/dates.py` (calendar and schedules), `src/hwoas/marketdata/sofr.py` (data loading).
+Code: `src/hwoas/curve/bootstrap.py` (solver), `src/hwoas/curve/instruments.py` (pricing equations and constraints), `src/hwoas/curve/sofr_curve.py` (inputs, knots and constraints), `scripts/checks/compare_short_end.py` (comparison of short-end constructions), `src/hwoas/dates.py` (calendar and schedules), `src/hwoas/marketdata/sofr.py` (data loading).
 
 #### i. Purpose
 
@@ -268,7 +288,7 @@ What was tried for the 25Y–50Y replication gap: removing the payment delay and
 
 ### 1.3 Interpolation
 
-Code: `src/hwoas/curve/interpolation.py` (`TRInterpolator`). Comparison of alternatives: `scripts/compare_interpolation.py`.
+Code: `src/hwoas/curve/interpolation.py` (`TRInterpolator`). Comparison of alternatives: `scripts/checks/compare_interpolation.py`.
 
 #### i. Purpose
 
@@ -340,7 +360,7 @@ Four variants were compared on the 2026-11-23 SOFR curve (Section 1.2). Each was
 | **C (used)** | Knots from 3Y | Clamped at 3Y, natural at 50Y | 0.0 bp | 2.52% | — |
 | D | All knots | Natural at both ends | 1.8 bp | 2.52% | 0.09 bp (at 3.4Y) |
 
-Evidence: `results/interpolation_comparison.csv` and `figures/forward_curve_boundary_conditions.png`, generated by `scripts/compare_interpolation.py`.
+Evidence: `results/interpolation_comparison.csv` and `figures/forward_curve_boundary_conditions.png`, generated by `scripts/checks/compare_interpolation.py`.
 
 Variant C is computed with the project's own B-spline code (`hwoas.numerics.bspline`). Variants A, B and D are computed directly with SciPy `CubicSpline` (default not-a-knot ends for A and B, `bc_type="natural"` for D), because they serve only as comparisons and are not used for pricing. All four share the project's linear short end.
 
@@ -435,7 +455,7 @@ The test knots in `tests/test_interpolation.py` use 14 Treasury tenors with simp
 
 ## Part II. Hull-White Model and Calibration
 
-Code: `src/hwoas/model/hull_white.py` (closed forms), `src/hwoas/model/calibration.py` (calibration), `src/hwoas/marketdata/vols.py` (VCUB data), `scripts/mean_reversion.py` (stability of $a$ and effect on the OAS). For the alternatives in vi: `src/hwoas/model/gaussian.py` (time-dependent volatility, two factors), `src/hwoas/pricing/quadrature.py` (second pricing method), `scripts/calibration_alternatives.py`.
+Code: `src/hwoas/model/hull_white.py` (closed forms), `src/hwoas/model/calibration.py` (calibration), `src/hwoas/marketdata/vols.py` (VCUB data), `scripts/checks/mean_reversion.py` (stability of $a$ and effect on the OAS). For the alternatives in vi: `src/hwoas/model/gaussian.py` (time-dependent volatility, two factors), `src/hwoas/pricing/quadrature.py` (second pricing method), `scripts/checks/calibration_alternatives.py`.
 
 #### i. Purpose
 
@@ -451,7 +471,7 @@ Result on 2026-11-23: $a$ = 0.0854 and $\sigma$ = 131.46 bp.
 
 #### iii. Data
 
-- Bloomberg VCUB, USD RFR BVOL cube, normal vol, ATM, mid, 11/23/26: `data/raw/bloomberg/vcub_usd_sofr_atm_normal_2026-11-23.csv`, typed in from the VCUB screenshot in `bloomberg_mbs_fhlb_vcub_screenshots_2026-11-23.docx`. The screen shows the date but no time.
+- Bloomberg VCUB, USD RFR BVOL cube, normal vol, ATM, mid, 11/23/26: `data/raw/bloomberg/vcub_usd_sofr_atm_normal_2026-11-23.csv`, typed in from the VCUB screenshot (kept locally, not in the repository; see `data/DATA_SOURCES.md`). The screen shows the date but no time.
 - The 12 swaptions of step 1 are quoted cells, with no interpolation. The 8 of step 2 lie between cells and are interpolated.
 - SOFR curve from Part I; call dates from the bond terms.
 
@@ -552,7 +572,7 @@ At a given expiry the market vol falls by 8 to 11 bp from the 1Y to the 3Y tenor
 | Linear interpolation of total variance in expiry | +0.3 bp* | Not used |
 | `scipy.optimize.least_squares` | — | Test benchmark only |
 
-The first two rows come from `scripts/calibration_alternatives.py` (below), the third from `scripts/pde_checks.py`. Those marked * are one-off checks that are not in the repository, measured at $a$ = 0.03.
+The first two rows come from `scripts/checks/calibration_alternatives.py` (below), the third from `scripts/checks/pde_checks.py`. Those marked * are one-off checks that are not in the repository, measured at $a$ = 0.03.
 
 **Time-dependent volatility and a second factor** (`results/calibration_alternatives.csv`, `sigma_t.csv`; BVAL mid):
 
@@ -737,7 +757,7 @@ The two parts of the smoothing, switched separately with the exact average of $f
 | Exact edge values at 1.5 standard deviations give the discounted cash flows | To $10^{-5}$ per 100 | `test_closed_form_edges_price_the_bullet` |
 | Closed-form edges vs $V_{xx} = 0$ at 6 standard deviations | To $10^{-9}$ per 100 | `test_edge_condition_does_not_matter_at_six_standard_deviations` |
 | Jumps of $f(0,t)$ before maturity | 10 found | `test_jump_times_are_the_fomc_days_and_two_swap_knots` |
-| Stored results of `scripts/pde_checks.py` | Holds | `test_stored_pde_checks` |
+| Stored results of `scripts/checks/pde_checks.py` | Holds | `test_stored_pde_checks` |
 
 Grid error of the OAS at the production grid: 0.021 bp; moving the edges from 6 to 9 standard deviations: below $10^{-9}$ bp (`results/oas_error_budget.csv`).
 
@@ -841,7 +861,7 @@ State exactly what the OAS of 22.67 bp means: which rate the spread is added to,
 
 #### ii. Overview
 
-The OAS is the constant $s$ added to the SOFR short rate on every path that makes the model price equal the market dirty price. The Z-spread is the same spread for the cash flows to maturity, with no call and no volatility. Their difference is the option cost. `scripts/oas_checks.py` tests the choices behind these numbers on all four FHLB bonds.
+The OAS is the constant $s$ added to the SOFR short rate on every path that makes the model price equal the market dirty price. The Z-spread is the same spread for the cash flows to maturity, with no call and no volatility. Their difference is the option cost. `scripts/checks/oas_checks.py` tests the choices behind these numbers on all four FHLB bonds.
 
 #### iii. Data
 
@@ -966,7 +986,7 @@ The market dirty price is BVAL mid 99.3805 plus accrued interest, 100.1583 per 1
 
 - `hwoas.numerics.roots.brent(f, lo, hi, xtol=1e-12, max_iter=100)`; raises `ValueError` if $f(lo)$ and $f(hi)$ have the same sign.
 - Stopping rule: the bracket half-width falls below $(x_{tol} + 4\varepsilon_{\text{mach}}|s|)/2$, so $|s - s^*| \le x_{tol} + 4\varepsilon_{\text{mach}}|s|$.
-- `solve_oas` uses $x_{tol} = 10^{-12}$ in $s$ (decimal), i.e. $10^{-8}$ bp. `scripts/oas_error_budget.py` uses the same tolerance on a $\pm 2$ bp bracket around the production OAS.
+- `solve_oas` uses $x_{tol} = 10^{-12}$ in $s$ (decimal), i.e. $10^{-8}$ bp. `scripts/checks/oas_error_budget.py` uses the same tolerance on a $\pm 2$ bp bracket around the production OAS.
 
 #### v. Rationale
 
@@ -1249,7 +1269,7 @@ Test whether the effective duration and the swap hedge are good enough for a hed
 
 #### ii. Overview
 
-`scripts/hedge_checks.py` has five stages. `duration` recomputes the duration under other conventions. `backtest` compares daily BVAL price changes with the changes the model predicts. `curve_moves` applies every Treasury curve change of 2026 to the hedged bond. `rebalancing` resets the swaps at different intervals. `overlay` adds receiver swaptions.
+`scripts/checks/hedge_checks.py` has five stages. `duration` recomputes the duration under other conventions. `backtest` compares daily BVAL price changes with the changes the model predicts. `curve_moves` applies every Treasury curve change of 2026 to the hedged bond. `rebalancing` resets the swaps at different intervals. `overlay` adds receiver swaptions.
 
 #### iii. Data
 
@@ -1473,7 +1493,7 @@ Test the price of FHLB 5 09/28/29 from comparable bonds beyond one date and one 
 
 #### ii. Overview
 
-`scripts/comparables_checks.py` repeats the line fit on each of 16 dates (`history`), under 19 other assumptions (`assumptions`) and with every set of 3, 4 or 5 comparables (`subsets`).
+`scripts/checks/comparables_checks.py` repeats the line fit on each of 16 dates (`history`), under 19 other assumptions (`assumptions`) and with every set of 3, 4 or 5 comparables (`subsets`).
 
 #### iii. Data
 
@@ -1542,7 +1562,7 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 ## Part IV. Mortgage Pass-Through OAS
 
-*To be written.*
+*Not implemented.*
 
 ---
 
@@ -1550,6 +1570,7 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-28 | Repository | Checks moved to `scripts/checks/`; paths, dates and the calibrated model shared by the scripts moved to `src/hwoas/study.py`; new `run_all.py`; `slow` and `bloomberg` test markers; ruff in CI. Terminal screenshots, old web pages, their images and three slide figures removed. Overview now marks the tree, Monte Carlo and Part IV as not implemented. Entries below keep the file paths of their date. No production number changes | One command to rebuild and check the results; no duplicated set-up code; no outdated numbers in the repository |
 | 2026-12-26 | III Sources (call decision, OAS, root finding, duration) | Added Kalotay, Williams and Fabozzi (1993, pp. 37–46 read, pp. 35–36 in part), Brent (1971, abstract) and Sarkar and Hong (2004, abstract). New limitation: the refinancing-cost rule leaves out the cost of refinancing at maturity. No code or number changes | These sources were open items; the first supports the lower-bound statement, the call rule and the OAS and duration formulas |
 | 2026-12-26 | III Duration, hedge, pricing from comparables | New sections "Duration and hedge checks" and "Checks of the price from comparables". New `scripts/hedge_checks.py`, `scripts/comparables_checks.py`, `tests/test_hedge_checks.py`, `tests/test_comparables_checks.py` and results `duration_*.csv` (two), `hedge_*.csv` (four), `comparables_*.csv` (four). No production number changes | The duration and the hedge had never been compared with real price or curve changes, and the line on moneyness rested on one date. Findings: model duration explains daily price changes (slope 0.93 ± 0.15), the duration without the call does not (0.53 ± 0.10); three swaps leave 0.1% of the daily risk; moneyness beats duration on all 16 dates; the 0.12 gap to BVAL appeared on 11/23 and is not caused by the assumptions tested |
 | 2026-12-26 | III OAS (new section, root finding, Z-spread); II vii | New section "OAS definition, benchmark and spread decomposition". `solve_z_spread` discounts the cash flows directly instead of solving the PDE without the call; the PDE route is now a test. New `scripts/oas_checks.py`, `tests/test_oas_checks.py`, data `oas1_s490_3pm_2026-11-23.csv` and results `oas_definition.csv`, `oas_monotonicity.csv`, `oas_benchmark.csv`, `curve_timing.csv`, `oas_timing.csv`, `oas_uncertainty.csv`. Root finding gains a proof that the OAS is unique. No production number changes | The definition, compounding and benchmark were not documented, and the Z-spread does not need a model. The gap between OAS1 and ICVS rates is now traced to the time of the quotes, not to a convention: on the 3PM curve the OAS is 3.1 bp higher. Correction: the FixedIncome notes do not state the OAS equation, as this document said before |

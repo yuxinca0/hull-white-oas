@@ -37,6 +37,7 @@ def test_swap_without_delay_is_textbook_formula():
     assert sw.rate(P) == pytest.approx((1 - P[2]) / (P[1] + P[2]), rel=1e-14)
 
 
+@pytest.mark.bloomberg
 def test_sep26_contract_reproduces_bloomberg_stub():
     """Realized SOFR + settlement 96.0650 -> stub 3.98831% (Bloomberg 3.98829%), P(12/16) = 0.997458."""
     u26 = futures()[0]
@@ -51,6 +52,7 @@ def test_sep26_contract_reproduces_bloomberg_stub():
     assert u26.rate(P) == pytest.approx(u26.quote, abs=1e-15)
 
 
+@pytest.mark.bloomberg
 def test_convexity_adjustments_from_bloomberg():
     conv = {f.label: f.convexity * 1e4 for f in futures()}
     assert conv["SR3 Sep26"] == 0.0
@@ -68,6 +70,7 @@ def test_constraints():
     assert ff.coeffs @ np.array([0.0, 0.02]) - ff.target == pytest.approx(0.0, abs=1e-16)
 
 
+@pytest.mark.bloomberg
 def test_last_fixing_as_continuous_forward():
     # SOFR 3.92% (ACT/360, one day) -> 365 ln(1 + 0.0392/360)
     assert last_fixing_forward() == pytest.approx(365 * np.log1p(0.0392 / 360), rel=1e-15)

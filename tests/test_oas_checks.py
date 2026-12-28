@@ -1,25 +1,20 @@
-"""OAS definition, Treasury benchmark, input times and the stored results of scripts/oas_checks.py."""
+"""OAS definition, Treasury benchmark, input times and the stored results of scripts/checks/oas_checks.py."""
 
-import importlib.util
-import sys
 from pathlib import Path
 
 import numpy as np
+import oas_checks as oc
 import pandas as pd
 import pytest
 from scipy.optimize import brentq
 
 from hwoas.curve.sofr_curve import swaps, year
-from hwoas.model.hull_white import HullWhite
 from hwoas.pricing.bonds import SETTLEMENT
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_z_spread
 from hwoas.pricing.pde import Grid
+from hwoas.study import load_study
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("oas_checks", ROOT / "scripts" / "oas_checks.py")
-oc = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = oc        # dataclasses look their module up there
-spec.loader.exec_module(oc)
 COARSE = Grid(m=100, dt_max=4 / 365)
 FIRST = "FHLB 5 09/28/29"
 read = lambda f: pd.read_csv(ROOT / "results" / f"{f}.csv")
@@ -27,10 +22,11 @@ read = lambda f: pd.read_csv(ROOT / "results" / f"{f}.csv")
 
 @pytest.fixture(scope="module")
 def market():
-    ci, curve, bonds, cal = oc.setup()
-    return ci, curve, bonds, cal, HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    return st.inputs, st.curve, st.bonds, st.cal, st.model
 
 
+@pytest.mark.bloomberg
 def test_z_spread_matches_scipy_brentq(market):
     *_, bonds, _, hw = market
     for b, p in bonds:
@@ -40,6 +36,7 @@ def test_z_spread_matches_scipy_brentq(market):
         assert solve_z_spread(hw, b, p["mid"]) == pytest.approx(1e4 * brentq(f, -0.02, 0.05, xtol=1e-14), abs=1e-7)
 
 
+@pytest.mark.bloomberg
 def test_semiannual_spread_discounts_like_the_continuous_spread(market):
     _, curve, bonds, *_ = market
     b, T = bonds[0][0], year(bonds[0][0].coupon_dates[-1])
@@ -48,6 +45,8 @@ def test_semiannual_spread_discounts_like_the_continuous_spread(market):
     assert (1 + y / 2) ** (-2 * T) == pytest.approx(np.exp(-(z + s) * T), rel=1e-13)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_price_falls_strictly_with_the_spread(market):
     *_, bonds, _, hw = market
     for b, _ in bonds:
@@ -62,6 +61,7 @@ def test_treasury_curve_reprices_the_par_yields():
     assert np.abs(c.residuals).max() < 1e-12
 
 
+@pytest.mark.bloomberg
 def test_three_pm_curve_reprices_the_oas1_quotes(market):
     ci, *_ = market
     c, ois, quotes = oc.shifted_curve(ci, oc.three_pm_shift()), {s.label: s for s in swaps("ois")}, oc.read_oas1()
@@ -69,6 +69,7 @@ def test_three_pm_curve_reprices_the_oas1_quotes(market):
         assert ois[k].rate(c.df(ois[k].times)) == pytest.approx(quotes[k], abs=1e-10)
 
 
+@pytest.mark.bloomberg
 def test_futures_place_oas1_at_3pm_and_icvs_later():
     """The 1Y rate implied by SR3 settlements (3PM) is the OAS1 quote to its rounding; the one implied by the HP bid is the ICVS quote."""
     icvs = next(s for s in swaps("ois") if s.label == "1Y").quote

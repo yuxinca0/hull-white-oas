@@ -19,7 +19,7 @@ Definitions:
   proportional to moneyness for the other bonds; sigma recalibrated for each bond.
 - a and sigma are recalibrated for every curve unless stated otherwise.
 
-Usage: python scripts/oas_checks.py [definition | benchmark | timing | uncertainty]     (all: about 5 minutes on 4 cores)
+Usage: python scripts/checks/oas_checks.py [definition | benchmark | timing | uncertainty]     (all: about 5 minutes on 4 cores)
 """
 
 from __future__ import annotations
@@ -28,35 +28,24 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs, futures, swaps, year
+from hwoas.curve.sofr_curve import futures, swaps, year
 from hwoas.dates import act360
 from hwoas.marketdata import sofr as md
 from hwoas.marketdata.treasury import extract_trade_date, read_raw
 from hwoas.model.calibration import calibrate, calibrate_sigma, coterminal_swaptions
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.roots import brent
-from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive, load_peers
+from hwoas.pricing.bonds import SETTLEMENT
 from hwoas.pricing.callable_bond import XTOL, market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
+from hwoas.study import END, RES, TRADE, TREASURY, load_study
 
-ROOT = Path(__file__).resolve().parents[1]
-RES = ROOT / "results"
-END = date(2029, 9, 28)
 SEP27_CONVEXITY_BP = 0.67053        # ICVS, "Cvx Adj" of SR3 Sep27 (bloomberg_mbs_fhlb_vcub_screenshots, image 20)
 SKEWS_BP = (-1.6, 1.9, 3.2, 8.1)    # methodology Part II vii: range within one std. dev. and average range, 50-66 bp above ATM
-
-
-def setup():
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    bond, px = load_deep_dive()
-    bonds = [(bond, {"bid": px["bid"], "mid": px["hp_mid"], "ask": px["ask"]})] + load_peers()
-    return ci, curve, bonds, calibrate(curve, bond.call_dates, END)
 
 
 def oas_job(args) -> float:
@@ -108,7 +97,8 @@ def definition_job(args) -> dict:
 
 
 def stage_definition():
-    _, curve, bonds, cal = setup()
+    st = load_study()
+    curve, bonds, cal = st.curve, st.bonds, st.cal
     with ProcessPoolExecutor() as ex:
         out = pd.DataFrame(list(ex.map(definition_job, [(curve, cal.a, cal.sigma, b, p["mid"]) for b, p in bonds])))
     out.to_csv(RES / "oas_definition.csv", index=False, float_format="%.6f")
@@ -143,13 +133,14 @@ class TreasuryPar:
 
 
 def treasury_curve():
-    par = extract_trade_date(read_raw(ROOT / "data/raw/treasury/daily-treasury-rates-2026.csv"), pd.Timestamp(2026, 11, 23))
+    par = extract_trade_date(read_raw(TREASURY), TRADE)
     ins = [TreasuryPar(r.tenor, r.tenor_years, r.par_yield) for r in par.itertuples()]
     return bootstrap(ins, np.array([i.tenor for i in ins]), cutoff=3.0)
 
 
 def stage_benchmark():
-    _, curve, bonds, cal = setup()
+    st = load_study()
+    curve, bonds, cal = st.curve, st.bonds, st.cal
     tsy = treasury_curve()
     tcal = calibrate(tsy, bonds[0][0].call_dates, END)
     names = [b.name for b, _ in bonds]
@@ -207,7 +198,8 @@ def implied_1y(price: str) -> float:
 
 
 def stage_timing():
-    ci, curve, bonds, cal = setup()
+    st = load_study()
+    ci, curve, bonds, cal = st.inputs, st.curve, st.bonds, st.cal
     names = [b.name for b, _ in bonds]
     icvs = {s.label: s.quote for s in swaps("ois")}
     rows = [{"quote": k, "icvs_pct": 100 * icvs[k], "oas1_3pm_pct": 100 * v, "oas1_minus_icvs_bp": 1e4 * (v - icvs[k])}
@@ -237,7 +229,8 @@ def moneyness_bp(model, bond) -> float:
 
 
 def stage_uncertainty():
-    ci, curve, bonds, cal = setup()
+    st = load_study()
+    ci, curve, bonds, cal = st.inputs, st.curve, st.bonds, st.cal
     names, sws = [b.name for b, _ in bonds], cal.swaptions
     hw = HullWhite(curve, cal.a, cal.sigma)
     money = [moneyness_bp(hw, b) for b, _ in bonds]
@@ -246,7 +239,7 @@ def stage_uncertainty():
     sigma_at = lambda v: calibrate_sigma(curve, cal.a, [replace(w, market_vol=w.market_vol + v / 1e4) for w in sws]).sigma
     skew = lambda v: [sigma_at(v * m / money[0]) for m in money]
     srch = row(curve, cal.a, flat(cal.sigma))
-    srch[0] = (*srch[0][:4], load_deep_dive()[1]["srch_mid"])
+    srch[0] = (*srch[0][:4], st.prices["srch_mid"])
     rmse = cal.rmse_bp / 1e4
     pm = shifted_curve(ci, three_pm_shift())
     cases = [("base", "production", row(curve, cal.a, flat(cal.sigma))),

@@ -1,27 +1,28 @@
 """Issuer call threshold, key-rate hedge and the stored results of scripts/investor_analysis.py."""
 
-import importlib.util
 from dataclasses import replace
 from pathlib import Path
 
+import investor_analysis as ia
 import numpy as np
 import pandas as pd
 import pytest
 
 from hwoas.model.hull_white import HullWhite
 from hwoas.pricing.callable_bond import model_dirty_price
+from hwoas.study import load_study
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("investor_analysis", ROOT / "scripts" / "investor_analysis.py")
-ia = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ia)
 
 
 @pytest.fixture(scope="module")
 def market():
-    return ia.setup()
+    st = load_study()
+    return st.curve, st.cal.a, st.cal.sigma, st.bonds
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_call_threshold_moves_price_from_optimal_call_to_bullet(market):
     """Price rises with the threshold; a threshold that is never reached gives the bond without the call
     (production grid; cell averaging on the notice dates leaves a second-order difference of 5e-5)."""
@@ -32,6 +33,7 @@ def test_call_threshold_moves_price_from_optimal_call_to_bullet(market):
     assert p[3] == pytest.approx(model_dirty_price(hw, b, 0.0, False), abs=1e-4)
 
 
+@pytest.mark.bloomberg
 def test_key_rate_bumps_sum_to_parallel_shift(market):
     curve = market[0]
     t = np.array([0.3, 1.0, 1.7, 2.4, 3.0, 4.0])

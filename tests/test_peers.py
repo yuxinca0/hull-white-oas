@@ -10,7 +10,13 @@ from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive, load_peers
 from hwoas.pricing.callable_bond import market_dirty_price, model_dirty_price, solve_oas, solve_z_spread
 
 SIGMA, A = 0.012175, 0.03
-PEERS = load_peers()
+
+pytestmark = pytest.mark.bloomberg
+
+
+@pytest.fixture(scope="module")
+def peers():
+    return load_peers()
 
 
 @pytest.fixture(scope="module")
@@ -19,16 +25,16 @@ def hw():
     return HullWhite(bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff), A, SIGMA)
 
 
-def test_peer_terms_loaded():
-    assert [b.name for b, _ in PEERS] == ["FHLB 4.5 08/27/29", "FHLB 5.22 08/29/29", "FHLB 5 06/29/29"]
-    for b, px in PEERS:
+def test_peer_terms_loaded(peers):
+    assert [b.name for b, _ in peers] == ["FHLB 4.5 08/27/29", "FHLB 5.22 08/29/29", "FHLB 5 06/29/29"]
+    for b, px in peers:
         assert px["bid"] < px["mid"] < px["ask"]
         assert b.notice_days == 5
         assert len(b.call_dates) >= 7 and b.call_dates[-1] < b.coupon_dates[-1]
 
 
-def test_short_final_coupon_30_360():
-    by = {b.name: b for b, _ in PEERS}
+def test_short_final_coupon_30_360(peers):
+    by = {b.name: b for b, _ in peers}
     _, a = by["FHLB 5.22 08/29/29"].cashflows()          # 03/29/29 -> 08/29/29 = 150 days
     assert a[-1] == pytest.approx(100 + 5.22 * 150 / 360)
     _, a = by["FHLB 5 06/29/29"].cashflows()             # 03/29/29 -> 06/29/29 = 90 days
@@ -43,9 +49,10 @@ def test_deep_dive_cash_flows_unchanged():
     assert np.allclose(a, [2.5] * 5 + [102.5])
 
 
-@pytest.mark.parametrize("i", range(len(PEERS)))
-def test_peer_reprices_at_oas_and_z_spread(hw, i):
-    b, px = PEERS[i]
+@pytest.mark.slow
+@pytest.mark.parametrize("i", range(3))
+def test_peer_reprices_at_oas_and_z_spread(hw, peers, i):
+    b, px = peers[i]
     target = market_dirty_price(b, px["mid"])
     r = solve_oas(hw, b, px["mid"])
     assert model_dirty_price(hw, b, r.oas_bp / 1e4) == pytest.approx(target, abs=1e-6)

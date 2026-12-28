@@ -12,10 +12,10 @@ Definitions:
 - richness = market mid - price at the OAS on the line (points per 100); in bp, OAS on the line - OAS of the target.
 - curve of an earlier date: the SOFR curve of 11/23 with zero rates moved back by the change of the Treasury par yields since then.
   Swap spreads, a, sigma and the time to maturity are those of 11/23. This error is common to the six bonds.
-- prices by quadrature (201 nodes), except the call rules, which use the PDE (scripts/pde_checks.py).
-- skew: as in scripts/oas_checks.py, volatility shift proportional to moneyness.
+- prices by quadrature (201 nodes), except the call rules, which use the PDE (scripts/checks/pde_checks.py).
+- skew: as in scripts/checks/oas_checks.py, volatility shift proportional to moneyness.
 
-Usage: python scripts/comparables_checks.py [history | assumptions | subsets]     (all: about 5 minutes on 4 cores)
+Usage: python scripts/checks/comparables_checks.py [history | assumptions | subsets]     (all: about 5 minutes on 4 cores)
 """
 
 from __future__ import annotations
@@ -27,27 +27,27 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
+from hedge_checks import MovedCurve, N, bval_mids, treasury_history
+from oas_checks import SKEWS_BP, moneyness_bp, shifted_curve, three_pm_shift, treasury_curve
+from pde_checks import RULES, rule_job
 
-from hedge_checks import N, MovedCurve, bval_mids, treasury_history
 from hwoas.curve.sofr_curve import formal_inputs
 from hwoas.marketdata.sofr import BLOOMBERG
 from hwoas.model.calibration import calibrate, calibrate_sigma, coterminal_swaptions
 from hwoas.model.gaussian import GaussianModel
 from hwoas.model.hull_white import HullWhite
 from hwoas.numerics.regression import fit_line
+from hwoas.pricing.bonds import load_extended_peers
 from hwoas.pricing.callable_bond import market_dirty_price
 from hwoas.pricing.quadrature import QuadraturePricer, solve_oas_quadrature
-from investor_analysis import RES, TRADE, setup
-from oas_checks import END, SKEWS_BP, moneyness_bp, shifted_curve, three_pm_shift, treasury_curve
-from pde_checks import RULES, rule_job
-from pricing_analysis import AXES, load_extended_peers
+from hwoas.study import AXES, END, RES, TRADE, load_study
 
 TARGET = "FHLB 5 09/28/29"
 
 
 def six_bonds():
-    curve, a, sigma, bonds = setup()
-    return curve, a, sigma, bonds + load_extended_peers()
+    st = load_study()
+    return st.curve, st.cal.a, st.cal.sigma, st.bonds + load_extended_peers()
 
 
 def analytics(args) -> dict:

@@ -14,7 +14,6 @@ Usage: python scripts/duration_comparison.py            (compute, then draw)
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -22,9 +21,7 @@ import pandas as pd
 from hwoas.plotting import BENCHMARK, COLORS, MODEL, figure, save
 from hwoas.pricing.bonds import SETTLEMENT, load_deep_dive
 from hwoas.pricing.conventions import flows_to, modified_duration, yield_from_price, yield_to_worst
-
-ROOT = Path(__file__).resolve().parents[1]
-RES, FIG = ROOT / "results", ROOT / "figures"
+from hwoas.study import FIG, RES
 
 
 def compute():

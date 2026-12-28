@@ -131,7 +131,6 @@ def solve(model, events: list[Event], spread: float = 0.0, grid: Grid = Grid(),
         return out
 
     V = np.zeros_like(x)
-    times = [e.t for e in events]
     t_hi = T_end
     idx = len(events) - 1
     kink_pending = False

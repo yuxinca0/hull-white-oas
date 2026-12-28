@@ -15,26 +15,19 @@ Outputs (results/):
   quadrature_check.csv           OAS of the first case by PDE (grids of oas_grid_convergence.csv, extrapolated) and by
                                  quadrature; two-factor OAS for 61, 101 and 151 nodes per factor
 
-Usage: python scripts/calibration_alternatives.py     (about 1 minute)
+Usage: python scripts/checks/calibration_alternatives.py     (about 1 minute)
 """
 
 from __future__ import annotations
 
-from datetime import date
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import formal_inputs
-from hwoas.model.calibration import A_EXPIRIES, calibrate, model_normal_vol, vcub_swaptions
+from hwoas.model.calibration import A_EXPIRIES, model_normal_vol, vcub_swaptions
 from hwoas.model.gaussian import GaussianModel, calibrate_scale, fit_two_factor
-from hwoas.pricing.bonds import load_deep_dive
 from hwoas.pricing.quadrature import solve_oas_quadrature
+from hwoas.study import RES, load_study
 
-RES = Path(__file__).resolve().parents[1] / "results"
-END = date(2029, 9, 28)
 FIT_TENORS = (1, 2, 3, 5, 10)
 RHOS = (None, -0.9, -0.3, 0.0)         # None: fitted
 
@@ -44,11 +37,8 @@ def rmse_bp(model, swaptions):
 
 
 def main():
-    ci = formal_inputs()
-    curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)
-    bond, px = load_deep_dive()
-    clean = px["hp_mid"]
-    cal = calibrate(curve, bond.call_dates, END)
+    st = load_study()
+    curve, cal, bond, clean = st.curve, st.cal, st.bond, st.prices["hp_mid"]
     near, wide = vcub_swaptions(), vcub_swaptions(A_EXPIRIES, FIT_TENORS)
 
     const = GaussianModel(curve, cal.a, cal.sigma ** 2)

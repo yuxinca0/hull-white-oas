@@ -103,6 +103,7 @@ def test_count_mismatch_raises():
         bootstrap(lecture_futures(), LECTURE_KNOTS)
 
 
+@pytest.mark.bloomberg
 @pytest.mark.parametrize("cutoff_spline", [False, True])
 def test_analytic_jacobian_matches_finite_differences(formal, cutoff_spline):
     ci, res = formal
@@ -121,6 +122,7 @@ def test_analytic_jacobian_matches_finite_differences(formal, cutoff_spline):
     assert np.abs(J - J_fd).max() < 1e-7 * np.abs(J).max()
 
 
+@pytest.mark.bloomberg
 def test_newton_converges_quadratically(formal):
     _, res = formal
     h = np.array(res.history)
@@ -130,6 +132,7 @@ def test_newton_converges_quadratically(formal):
     assert h[-2] <= 10 * h[-3] ** 2 / h[0]
 
 
+@pytest.mark.bloomberg
 def test_newton_matches_scipy_root(formal):
     ci, res = formal
     args = (ci.knots, ci.instruments, ci.constraints, TRInterpolator, ci.cutoff)
@@ -141,6 +144,7 @@ def test_newton_matches_scipy_root(formal):
 
 # ---- replication of Bloomberg ICVS curve 490 -----------------------------------------------
 
+@pytest.mark.bloomberg
 def test_replicates_bloomberg_discount_factors(replication):
     version, ci, res = replication
     bb = md.read_stripped(version)
@@ -150,6 +154,7 @@ def test_replicates_bloomberg_discount_factors(replication):
     assert np.abs(err[~upto_20y]).max() < 4e-6       # 25Y-50Y: small systematic gap, see validation.md
 
 
+@pytest.mark.bloomberg
 def test_replicates_swpm_1y_discount_factors():
     ci = replication_inputs("ois")
     res = bootstrap(ci.instruments, ci.knots)
@@ -160,12 +165,14 @@ def test_replicates_swpm_1y_discount_factors():
 
 # ---- V3: formal curve -----------------------------------------------------------------------
 
+@pytest.mark.bloomberg
 def test_formal_reprices_every_input(formal):
     ci, res = formal
     assert len(ci.instruments) == len(ci.knots) == 25 and not ci.constraints
     assert np.abs(res.residuals).max() < 1e-12
 
 
+@pytest.mark.bloomberg
 def test_formal_forwards_positive_and_smooth_at_3y(formal):
     ci, res = formal
     grid = np.linspace(1e-4, 50.5, 20001)
@@ -174,6 +181,7 @@ def test_formal_forwards_positive_and_smooth_at_3y(formal):
     assert abs(res.forward(ci.cutoff + eps) - res.forward(ci.cutoff - eps)) < 1e-10
 
 
+@pytest.mark.bloomberg
 def test_formal_forwards_step_only_on_fomc_days(formal):
     ci, res = formal
     fomc = [year(d) for d in ci.knot_dates if d <= date(2027, 11, 30)]
@@ -184,6 +192,7 @@ def test_formal_forwards_step_only_on_fomc_days(formal):
         assert np.ptp(f) < 1e-14
 
 
+@pytest.mark.bloomberg
 def test_formal_prices_held_out_ois(formal):
     """The 7 OIS quotes up to 1Y left out of the fit: within 0.5 bp, and 0.1 bp from 3M on."""
     _, res = formal
@@ -193,12 +202,14 @@ def test_formal_prices_held_out_ois(formal):
     assert max(abs(err[k]) for k in ("3M", "7M", "9M", "11M")) < 0.1
 
 
+@pytest.mark.bloomberg
 def test_formal_first_segment_agrees_with_latest_sofr(formal):
     """The 2W swap alone sets the first segment; the latest fixing is not an input."""
     _, res = formal
     assert segment_forwards(res)[0] == pytest.approx(last_fixing_forward(), abs=1e-4)
 
 
+@pytest.mark.bloomberg
 def test_futures_curve_assumptions_and_v1_forwards(futures_curve):
     ci, res = futures_curve
     assert np.abs(res.residuals).max() < 1e-12
@@ -210,6 +221,8 @@ def test_futures_curve_assumptions_and_v1_forwards(futures_curve):
     assert 100 * f[:9] == pytest.approx([3.974, 4.221, 4.401, 4.488, 4.575, 4.603, 4.631, 4.764, 4.565], abs=6e-4)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_quote_sensitivity_matches_bump_and_rebuild(formal):
     """Analytic dTR/dquote = J^-1 vs rebuilding the curve with bumped quotes.
 
@@ -239,6 +252,7 @@ def test_quote_sensitivity_matches_bump_and_rebuild(formal):
         assert np.abs(one_sided - S[:, i]).max() < 1e-2 * scale
 
 
+@pytest.mark.bloomberg
 def test_spline_lu_without_pivoting_is_safe_on_sofr_knots(formal):
     """The tridiagonal spline solve (Section 1.3) does not pivot; check it on the 3Y-50Y SOFR knots."""
     from hwoas.numerics.bspline import basis

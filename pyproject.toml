@@ -5,15 +5,27 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hwoas"
 version = "0.1.0"
-description = "Option-adjusted valuation of callable bonds and agency MBS under Hull-White"
+description = "Pricing an FHLB callable bond under a one-factor Hull-White model: SOFR curve, swaption calibration, PDE, OAS and hedging"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "openpyxl>=3.1", "pandas>=2.0", "pyyaml>=6.0", "scipy>=1.10"]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "matplotlib>=3.7"]
+dev = ["matplotlib>=3.7", "pytest>=7", "pytest-cov>=4", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts", "scripts/checks"]     # the tests import the scripts as modules
+markers = [
+    "slow: takes more than about 2 seconds; skip with -m 'not slow'",
+    "bloomberg: needs the files in data/raw/bloomberg; skipped automatically when they are absent",
+]
+
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = ["F", "I"]     # unused and undefined names, import order

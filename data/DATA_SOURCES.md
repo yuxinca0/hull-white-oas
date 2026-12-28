@@ -12,27 +12,26 @@ All market data are as of the trade date set in `config.yaml` (currently 2026-11
 | File | `data/raw/treasury/daily-treasury-rates-<year>.csv`, one file per calendar year |
 | Tenors | 1M, 1.5M, 2M, 3M, 4M, 6M, 1Y, 2Y, 3Y, 5Y, 7Y, 10Y, 20Y, 30Y |
 | Units | Percent, bond-equivalent (semiannual) par yields |
-| Used for | Treasury benchmark of the OAS; daily changes up to T as a stand-in for SOFR changes in `scripts/hedge_checks.py` and `scripts/comparables_checks.py` |
+| Used for | Treasury benchmark of the OAS; daily changes up to T as a stand-in for SOFR changes in `scripts/checks/hedge_checks.py` and `scripts/checks/comparables_checks.py` |
 
 To use another year, download that year's CSV from treasury.gov and save it with the name above.
 
 ## Bloomberg: SOFR discount curve (licensed, included)
 
 Inputs for the Part I main curve (USD SOFR, Bloomberg curve 490 "S490"), all as of the close of 2026-11-23.
-Files are in `data/raw/bloomberg/` and are committed to the repository. The CSV files were typed in by hand from screenshots in the `.docx`, and each one says which screenshot it came from.
+Files are in `data/raw/bloomberg/` and are committed to the repository. The CSV files were typed in by hand from terminal screenshots. The screenshots are not in the repository; the author keeps them locally. Their numbers are quoted here so that each value can be traced.
 
 | File | Contents | Origin |
 |---|---|---|
 | `s490_members_futures_ois_2026-11-23.xlsx` | Curve members, **version B**: 4 SR3 futures (U26, Z26, H27, M27) + SOFR OIS 11M, 1Y, 18M, 2Y–10Y, 12Y, 15Y, 20Y, 25Y, 30Y, 40Y, 50Y (23 rows). Columns: Term, Unit, Ticker, Bid, Ask, …, Rate Type, Daycount, Freq | ICVS export; original name `USD_SOFRvs.__Fixed_Rate_S490.xlsx` |
 | `s490_members_ois_default_2026-11-23.xlsx` | Curve members, **version A** (Bloomberg default): SOFR OIS only, 1W–50Y (32 rows), same columns | ICVS export; original name `490default.xlsx` |
-| `bloomberg_sofr_screenshots_2026-11-23.docx` | 18 screenshots: HP SOFRRATE, HP SR3 settlements, SWDF settings, ICVS stripped curves and forward analysis, SWPM 1Y swap (main, details, curves, cash flows) | Original name `Bloomberg_SOFR_Data_2.docx` |
 | `sofr_fixings_2026-09-16_2026-11-20.csv` | 46 published SOFR fixings (`sofr_pct`) and the calendar days each one is applied for (`day_weight`; 68 days in total, 9/16 to 11/23) | Screenshots 1–2 (HP SOFRRATE Index) |
 | `sr3_settlements_2026-11-23.csv` | Settlement and bid price of SFRU6, SFRZ6, SFRH7, SFRM7, SFRU7, with the 3-month reference period of each | Screenshots 3–7 (HP, `<ticker> COMB Comdty`) |
 | `icvs_s490_stripped_futures_ois_2026-11-23.csv` | Bloomberg's stripped curve for version B: node date, market rate, zero rate, discount factor (23 nodes) | Screenshot 9 (ICVS, Stripped Curve) |
 | `icvs_s490_stripped_ois_default_2026-11-23.csv` | Bloomberg's stripped curve for version A (32 nodes) | Screenshot 18 (ICVS); tenor labels from screenshot 15 (SWPM Curves) |
 | `swpm_1y_cashflows_2026-11-23.csv` | Cash-flow tables of a 1Y receive-fixed SOFR OIS (10MM, coupon 4.68899%): pay dates, accrual dates, days, discount factors | Screenshots 16–17 (SWPM Cashflow); par coupon 4.553700 from screenshot 12 |
 
-Not used: screenshot 10 (6M forwards, only partly visible) and screenshot 11 (SWPM valued on 12/17/2026, after the trade date). Screenshot 3 also shows the U26 final settlement of 96.0607 on 12/16/2026. That price is after the trade date, so it is not used either: U26 is priced at its 11/23 settlement of 96.0650.
+The SOFR set has 18 screenshots (HP SOFRRATE, HP SR3 settlements, SWDF settings, ICVS stripped curves and forward analysis, SWPM 1Y swap). Not used: screenshot 10 (6M forwards, only partly visible) and screenshot 11 (SWPM valued on 12/17/2026, after the trade date). Screenshot 3 also shows the U26 final settlement of 96.0607 on 12/16/2026. That price is after the trade date, so it is not used either: U26 is priced at its 11/23 settlement of 96.0650.
 
 **Which files the curve uses.** The formal curve is built from version A only (OIS swaps, 25 of its 32 quotes; the other 7 are held out as a check). Version B, the SR3 prices and the SOFR fixings feed the futures curve, which is kept for comparison. The column `used_in_curve` in the SR3 file refers to that futures curve.
 
@@ -68,9 +67,7 @@ Not used: screenshot 10 (6M forwards, only partly visible) and screenshot 11 (SW
 | Source | federalreserve.gov meeting calendar; revised 2027 schedule, press release of 2026-11-12 (the October 26–27, 2027 meeting announces no policy decision; the December 2027 meeting moved to November 16–17) |
 | Used for | Short-end knots of the SOFR curve: a decision on day d takes effect on day d + 1 |
 
-## Bloomberg (licensed, not included)
-
-Selected securities are fixed before any OAS is computed. File names and field lists will be added when the loaders are written.
+## Bloomberg: FHLB bonds and swaption volatilities
 
 **FHLB callable bonds (3NC1, quarterly Bermudan)**
 
@@ -84,19 +81,22 @@ Selected securities are fixed before any OAS is computed. File names and field l
 | Cross-section | FHLB 5 06/29/29 | 3130BCBW2 |
 | Cross-section | FHLB 5.25 10/15/29 | 3130BCHR7 |
 
-Files typed in from `data/raw/bloomberg/bloomberg_mbs_fhlb_vcub_screenshots_2026-11-23.docx` for the pricing section and the OAS checks:
+Files typed in from the second set of screenshots (bonds and swaption volatilities), used for pricing, calibration, the peers and the checks:
 
 | File | Contents |
 |---|---|
+| `fhlb_deep_dive_terms_2026-11-23.csv` | Terms and 11/23 prices of the deep-dive bond (from DES, DES Schedules, HP and SRCH; the `source` column names the page and the screenshot) |
+| `fhlb_peers_2026-11-23.csv` | Terms and 11/23 BVAL bid/ask of FHLB 4.5 08/27/29, FHLB 5.22 08/29/29 and FHLB 5 06/29/29 |
+| `vcub_usd_sofr_atm_normal_2026-11-23.csv` | At-the-money normal volatilities of USD SOFR swaptions, in bp, by expiry and swap tenor (VCUB) |
 | `fhlb_peers_extended_2026-11-23.csv` | Terms and 11/23 BVAL bid/ask of FHLB 4 03/23/29 and FHLB 4.223 05/07/29 |
-| `oas1_s490_3pm_2026-11-23.csv` | S490 rates on the OAS1 page, "Time Stamp 11/23 3PM", two decimals, in percent (images 5 and 12 of the `.docx`). Used only by `scripts/oas_checks.py`, to test the time of the curve quotes |
+| `oas1_s490_3pm_2026-11-23.csv` | S490 rates on the OAS1 page, "Time Stamp 11/23 3PM", two decimals, in percent (images 5 and 12). Used only by `scripts/checks/oas_checks.py`, to test the time of the curve quotes |
 | `fhlb_bval_history_2026-10-30_2026-11-23.csv` | Daily BVAL bid/ask of the deep-dive bond and five of the bonds above, 16 trading days. 11/24 and 11/25 are on the screenshots but are after the trade date, so they are left out |
 
 FHLB 5.25 10/15/29 has no screenshot and is not used.
 
-**Non-callable FHLB benchmark (bullet):** to be selected, maturity within about three months of 2029-09-28.
+## Not used yet (agency MBS)
 
-**Agency MBS**
+Planned inputs for the next part of the project. None of them is in the repository.
 
 | Role | Security | Identifier |
 |---|---|---|
@@ -105,17 +105,6 @@ FHLB 5.25 10/15/29 has no screenshot and is not used.
 | Comparison spec pool | CB8011 | 3140QT3V9 |
 | Generic pool (TBA comparison) | MA5273 | 31418E2F6 |
 
-**Market data**
-
-- SOFR swap curve: ICVS curve 490 (USD SOFR), as of T. See "Bloomberg: SOFR discount curve" above
-- Swaption volatilities: VCUB, USD SOFR, normal, ATM, as of T
-- Pool factor history: MTG_HIST_FACT for the three pools, from issue to T
-
-## Fannie Mae PoolTalk (licensed, not included)
-
-- Pool characteristics for CB8012, CB8011 and MA5273: loan size, WAC, FICO, LTV, servicer mix
-- Monthly security files as a backup source for factor history
-
-## Other public sources (planned)
-
-- FRED MORTGAGE30US (Freddie Mac PMMS 30-year mortgage rate), for the mortgage-rate spread and refinancing incentive
+- Pool factor history: Bloomberg MTG_HIST_FACT for the three pools
+- Pool characteristics (loan size, WAC, FICO, LTV, servicer mix): Fannie Mae PoolTalk
+- Mortgage rate: FRED MORTGAGE30US (Freddie Mac PMMS 30-year)

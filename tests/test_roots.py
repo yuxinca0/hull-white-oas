@@ -57,6 +57,8 @@ def test_brent_xtol_is_respected():
         assert abs(brent(f, -5.0, 5.0, xtol=xtol) - math.log(3.0)) <= xtol
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_oas_brent_agrees_with_brentq():
     ci = formal_inputs()
     curve = bootstrap(ci.instruments, ci.knots, ci.constraints, cutoff=ci.cutoff)

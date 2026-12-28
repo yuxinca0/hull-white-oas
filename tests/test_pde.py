@@ -47,6 +47,7 @@ def test_30_360():
     assert days_30_360(date(2027, 3, 28), date(2027, 9, 28)) == 180
 
 
+@pytest.mark.bloomberg
 def test_accrued_and_dirty_price(bond):
     b, p = bond
     assert SETTLEMENT == date(2026, 11, 24)
@@ -54,11 +55,13 @@ def test_accrued_and_dirty_price(bond):
     assert market_dirty_price(b, p["hp_mid"]) == pytest.approx(99.3805 + 0.777777777778)
 
 
+@pytest.mark.bloomberg
 def test_zero_coupon_bond_matches_curve(hw):
     T = year(date(2029, 9, 28))
     assert solve(hw, [cashflow(T, 1.0)]) == pytest.approx(float(hw.P0(T)), abs=1e-8)
 
 
+@pytest.mark.bloomberg
 def test_bullet_bond_matches_discounted_cash_flows(hw, bond):
     b, _ = bond
     dates, amt = b.cashflows()
@@ -73,6 +76,7 @@ def european_events(bond, t_exp, strike, call=True):
     return [cashflow(ti, ci) for ti, ci in zip(t, c)] + [Event(t_exp, payoff, kink=True)]
 
 
+@pytest.mark.bloomberg
 @pytest.mark.parametrize("call", [True, False])
 def test_european_coupon_bond_option_matches_jamshidian(hw, bond, call):
     b, _ = bond
@@ -83,6 +87,7 @@ def test_european_coupon_bond_option_matches_jamshidian(hw, bond, call):
     assert pde == pytest.approx(closed, abs=1e-4)   # default grid; error ~3e-5 per 100
 
 
+@pytest.mark.bloomberg
 def test_one_call_date_equals_bullet_minus_call_option(hw, bond):
     b, _ = bond
     d = date(2027, 9, 28)
@@ -97,6 +102,7 @@ def test_one_call_date_equals_bullet_minus_call_option(hw, bond):
     assert callable_ == pytest.approx(bullet - option, abs=1e-4)
 
 
+@pytest.mark.bloomberg
 def test_one_call_date_with_notice_matches_closed_form(hw, bond):
     """One call date t_c decided at t_n < t_c. The issuer holds an option, expiry t_n, to exchange 100 paid at
     t_c for the later flows. P(t_n,t_i|x) / P(t_n,t_c|x) falls in x, so Jamshidian's split applies: calls on
@@ -118,6 +124,7 @@ def test_one_call_date_with_notice_matches_closed_form(hw, bond):
     assert errs[0] / errs[1] > 3                       # about 4 at second order
 
 
+@pytest.mark.bloomberg
 def test_notice_dates(bond):
     b, _ = bond
     assert b.notice_days == 5
@@ -126,6 +133,8 @@ def test_notice_dates(bond):
         date(2028, 9, 21), date(2028, 12, 20), date(2029, 3, 21), date(2029, 6, 21)]
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_zero_notice_reproduces_v1_oas(bond):
     """notice_days = 0 on the futures curve is tag v1.0-callable-bond (23.2374 bp at sigma 121.754 bp)."""
     b, p = bond
@@ -134,6 +143,8 @@ def test_zero_notice_reproduces_v1_oas(bond):
     assert solve_oas(m, replace(b, notice_days=0), p["hp_mid"]).oas_bp == pytest.approx(23.2374, abs=2e-3)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_oas_rises_with_notice(hw, bond):
     """Longer notice = the issuer decides with less information, so the option is worth less."""
     b, p = bond
@@ -142,6 +153,7 @@ def test_oas_rises_with_notice(hw, bond):
     assert oas[0] < oas[1] < oas[2]
 
 
+@pytest.mark.bloomberg
 def test_second_order_convergence(hw, bond):
     """Error vs the Jamshidian price falls ~4x each time dx and dt are halved."""
     b, _ = bond
@@ -155,6 +167,7 @@ def test_second_order_convergence(hw, bond):
     assert orders.min() > 1.7
 
 
+@pytest.mark.bloomberg
 def test_callable_le_bullet_and_bermudan_ge_european(hw, bond):
     b, _ = bond
     callable_ = model_dirty_price(hw, b, 0.0, True)
@@ -167,6 +180,8 @@ def test_callable_le_bullet_and_bermudan_ge_european(hw, bond):
     assert bullet - callable_ >= euro - 1e-6
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_oas_reprices_market_price(hw, bond):
     b, p = bond
     r = solve_oas(hw, b, p["hp_mid"])
@@ -175,6 +190,8 @@ def test_oas_reprices_market_price(hw, bond):
     assert r.option_value > 0
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_z_spread_matches_discounted_cash_flows(hw, bond):
     b, p = bond
     z = solve_z_spread(hw, b, p["hp_mid"]) / 1e4
@@ -185,6 +202,7 @@ def test_z_spread_matches_discounted_cash_flows(hw, bond):
     assert 1e4 * z > solve_oas(hw, b, p["hp_mid"]).oas_bp       # option cost > 0
 
 
+@pytest.mark.bloomberg
 def test_z_spread_matches_the_pde_without_the_call(hw, bond):
     """Second method: the PDE with the call removed, at the Z-spread from discounted cash flows."""
     b, p = bond

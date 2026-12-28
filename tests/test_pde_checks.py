@@ -1,33 +1,32 @@
-"""Edge values in the PDE solver, call rules, notice-date calibration and the stored results of scripts/pde_checks.py."""
+"""Edge values in the PDE solver, call rules, notice-date calibration and the stored results of scripts/checks/pde_checks.py."""
 
-import importlib.util
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pde_checks as pc
 import pytest
 from scipy.integrate import quad
 from scipy.optimize import brentq
 
 from hwoas.curve.sofr_curve import year
 from hwoas.model.calibration import model_normal_vol
-from hwoas.model.hull_white import HullWhite
 from hwoas.pricing.callable_bond import bond_events
 from hwoas.pricing.pde import Grid, cashflow, solve
+from hwoas.study import load_study
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("pde_checks", ROOT / "scripts" / "pde_checks.py")
-pc = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(pc)
 COARSE = Grid(m=100, dt_max=4 / 365)
 
 
 @pytest.fixture(scope="module")
 def market():
-    curve, bond, clean, cal = pc.setup()
-    return curve, bond, clean, cal, HullWhite(curve, cal.a, cal.sigma)
+    st = load_study()
+    return st.curve, st.bond, st.prices["hp_mid"], st.cal, st.model
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_closed_form_edges_price_the_bullet(market):
     """Domain of only 1.5 standard deviations: exact edge values still give the discounted cash flows."""
     _, bond, _, _, hw = market
@@ -38,6 +37,7 @@ def test_closed_form_edges_price_the_bullet(market):
     assert solve(hw, [cashflow(T, a) for T, a in flows], grid=Grid(m=100, n_sd=1.5), edges=edges) == pytest.approx(exact, abs=1e-5)
 
 
+@pytest.mark.bloomberg
 def test_edge_condition_does_not_matter_at_six_standard_deviations(market):
     _, bond, _, _, hw = market
     ev = bond_events(hw, bond, 0.002)
@@ -46,18 +46,21 @@ def test_edge_condition_does_not_matter_at_six_standard_deviations(market):
     assert closed == pytest.approx(linear, abs=1e-9)
 
 
+@pytest.mark.bloomberg
 def test_jump_times_are_the_fomc_days_and_two_swap_knots(market):
     curve, bond, *_ = market
     t = pc.jump_times(curve, year(bond.coupon_dates[-1]))
     assert len(t) == 10 and t == sorted(t) and t[-1] < 3.0
 
 
+@pytest.mark.bloomberg
 def test_forward_start_vol_reduces_to_the_spot_start_formula(market):
     *_, cal, hw = market
     for w in cal.swaptions:
         assert pc.forward_start_normal_vol(hw, w.expiry, w.expiry, w.pay_times, w.taus) == pytest.approx(model_normal_vol(hw, w), rel=1e-5)
 
 
+@pytest.mark.bloomberg
 def test_forward_start_vol_matches_scipy_quad(market):
     """Benchmark: the payoff is zero below its kink z*, so quad integrates the smooth part from z* on."""
     *_, cal, hw = market
@@ -74,6 +77,7 @@ def test_forward_start_vol_matches_scipy_quad(market):
         price / (A * np.sqrt(t / (2 * np.pi))), rel=2e-6)
 
 
+@pytest.mark.bloomberg
 def test_critical_rates_match_the_stored_boundary(market):
     _, bond, clean, _, hw = market
     b = pd.read_csv(ROOT / "results" / "call_boundary.csv")
@@ -83,6 +87,8 @@ def test_critical_rates_match_the_stored_boundary(market):
     assert np.array([x[t] for t in sorted(x)]) == pytest.approx(b.sort_values("notice_years")["x_star"].to_numpy(), abs=1e-4)
 
 
+@pytest.mark.bloomberg
+@pytest.mark.slow
 def test_optimal_rule_gives_the_lowest_oas(market):
     """The issuer's optimal rule minimizes the bond value, so any other rule needs a higher OAS at the same price."""
     _, bond, clean, _, hw = market

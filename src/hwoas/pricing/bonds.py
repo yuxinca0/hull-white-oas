@@ -8,7 +8,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from hwoas.curve.sofr_curve import SETTLE, year
+from hwoas.curve.sofr_curve import SETTLE
 from hwoas.dates import add_business_days, subtract_business_days
 from hwoas.marketdata.sofr import BLOOMBERG
 
@@ -77,9 +77,9 @@ def load_deep_dive() -> tuple[CallableBond, dict]:
     return bond, prices
 
 
-def load_peers() -> list[tuple[CallableBond, dict]]:
-    """FHLB callables maturing within 3 months of the deep-dive bond, with 2026-11-23 BVAL bid/ask (HP)."""
-    df = pd.read_csv(BLOOMBERG / "fhlb_peers_2026-11-23.csv", dtype=str)
+def _read_bonds(file: str) -> list[tuple[CallableBond, dict]]:
+    """Bonds of one terms file with their CUSIP and 2026-11-23 BVAL bid, mid and ask (HP)."""
+    df = pd.read_csv(BLOOMBERG / file, dtype=str)
     d = lambda s: date.fromisoformat(s)
     out = []
     for _, r in df.iterrows():
@@ -91,6 +91,16 @@ def load_peers() -> list[tuple[CallableBond, dict]]:
         bid, ask = float(r["bval_bid_2026-11-23"]), float(r["bval_ask_2026-11-23"])
         out.append((bond, {"cusip": r["cusip"], "bid": bid, "ask": ask, "mid": round((bid + ask) / 2, 6)}))
     return out
+
+
+def load_peers() -> list[tuple[CallableBond, dict]]:
+    """The three FHLB callables maturing within 3 months of the deep-dive bond."""
+    return _read_bonds("fhlb_peers_2026-11-23.csv")
+
+
+def load_extended_peers() -> list[tuple[CallableBond, dict]]:
+    """The two FHLB callables maturing 4 to 6 months before the deep-dive bond."""
+    return _read_bonds("fhlb_peers_extended_2026-11-23.csv")
 
 
 SETTLEMENT = add_business_days(SETTLE, 1)    # agency bonds settle T+1

@@ -1,65 +1,75 @@
-# Callable Bonds and Agency MBS under Hull-White: Tree, PDE and Monte Carlo OAS Valuation
+# Callable Bond Pricing: One-Factor Hull-White Model
 
 [![tests](https://github.com/yuxinca0/hull-white-oas/actions/workflows/tests.yml/badge.svg)](https://github.com/yuxinca0/hull-white-oas/actions/workflows/tests.yml)
 
-## Callable bond paper (tag `v1.0-callable-bond`)
+This project values a callable agency bond, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, eight quarterly call dates from 09/28/27), on 2026-11-23. It builds the SOFR curve, calibrates a one-factor Hull-White model to swaption volatilities, prices the bond with a finite-difference solver, and measures its option-adjusted spread (OAS), its rate risk, and its value against similar FHLB bonds.
 
-Tag `v1.0-callable-bond` holds the code, data and results for the paper *Pricing a Callable Agency Bond under Hull-White: Option-Adjusted Spread, Hedging and Relative Value*. It covers one bond, FHLB 5 09/28/29 (CUSIP 3130BCAL7), on the trade date 2026-11-23:
+## Results
 
-- SOFR discount curve from 4 SOFR futures and 18 SOFR OIS quotes (Newton's method, LU with partial pivoting, linear and cubic B-splines)
-- One-factor Hull-White model with $a = 0.03$, $\sigma$ fitted to the 8 co-terminal swaptions (Jamshidian's formula, Gauss-Newton)
-- Crank-Nicolson finite-difference pricer (tridiagonal LU, Rannacher steps, cell averaging) and OAS by Brent's method
-- Z-spread and option cost, effective vs yield-to-worst duration, comparison with three FHLB peers, OAS valuation uncertainty
+| Measure | Value |
+|---|---|
+| OAS at the mid price of 99.38 | **22.7 bp** (16.2 bp at the ask, 29.1 bp at the bid) |
+| Z-spread, as if the bond could not be called | 69.3 bp |
+| Option cost = Z-spread − OAS | 46.6 bp |
+| Effective duration (duration by yield to worst) | 1.66 years (2.60 years) |
+| Effective convexity | −51.1 |
+| Price implied by five comparable FHLB callables | 99.26 |
 
-Main result: OAS 23.2 bp at the BVAL mid price (16.8 to 29.6 bp ask to bid), Z-spread 69.3 bp, effective duration 1.67 years.
+- About two thirds of the Z-spread pays for the issuer's call option.
+- A hedge sized by yield to worst would be 56% too large.
+- The market price is 0.12 above the price implied by the comparable bonds, so the bond looks slightly rich.
 
-These are the results at the tag. Later code decides each call on the notice date, 5 business days before the call date as the bond terms require: OAS 23.7 bp (17.2 to 30.0 bp ask to bid), effective duration 1.67 years. The short end of the curve then moved from SOFR futures to 8 SOFR OIS quotes (`docs/methodology.md`, Section 1.2 vi), and the mean reversion is now estimated from 12 swaptions near the bond ($a$ = 0.085, $\sigma$ = 131.5 bp; Part II) instead of fixed at 0.03. This gives the current results: OAS 22.7 bp (16.2 to 29.1 bp ask to bid), effective duration 1.66 years.
+![Z-spread split into OAS and option cost](figures/spread_decomposition.png)
 
-At this tag the discount curve is the SOFR curve, not the Treasury curve described below, and the agency MBS, tree and Monte Carlo parts are not yet implemented.
+## Method
 
-To reproduce the paper's results, check out the tag first:
+1. **Curve.** 25 SOFR OIS quotes are solved together by Newton's method. Short-end forwards change only on FOMC days.
+2. **Model.** Mean reversion *a* = 0.0854 comes from 12 swaptions near the bond, and volatility *σ* = 131.46 bp from the 8 swaptions that match its call dates and maturity.
+3. **Price.** A Crank-Nicolson solver works backward from maturity and applies each call on its notice date, 5 business days before the call date.
+4. **OAS.** Brent's method finds the constant spread over SOFR that makes the model price equal the market price.
+
+The curve, calibration and pricing code is written from scratch to show how each step works. SciPy and closed-form formulas are used to check it.
+
+## How it is checked
+
+- 209 tests, run on Python 3.10 and 3.13.
+- The OAS from the finite-difference solver and from a separate numerical integration agree to 0.001 bp after grid extrapolation.
+- The curve code reproduces Bloomberg's discount factors to 7.5 × 10⁻⁷ up to 20 years when given the same inputs.
+
+## Run it
+
+Requires Python 3.10 or later.
 
 ```bash
-git checkout v1.0-callable-bond
 python -m pip install -e ".[dev]"
-python -m pytest                        # 133 tests
-python scripts/run_callable.py          # curve, calibration, PDE convergence, OAS, risk
-python scripts/oas_error_budget.py      # valuation uncertainty
-python scripts/peer_oas.py              # peer comparison
-python scripts/pricing_analysis.py      # price from comparable bonds
-python scripts/duration_comparison.py   # effective vs yield-to-worst duration
-python scripts/make_figures.py          # figures
+python -m pytest -m "not slow"   # 189 tests, under a minute
+python -m pytest                 # all 209 tests, about 3 minutes
+python run_all.py                # headline results, about 4 minutes
+python run_all.py --check        # recompute them and compare with results/
+python run_all.py --all          # every result and figure, about 35 minutes
 ```
 
-Outputs are written to `results/` and `figures/`. Design choices, alternatives and test evidence are documented in `docs/methodology.md`.
+## Where to look
 
-## Full project (in progress)
-
-Option-adjusted valuation of FHLB callable bonds and a Fannie Mae 30-year UMBS pool under a one-factor Hull-White model, priced off a Treasury curve built as of the trade date **T = 2026-11-23**.
+| Path | Content |
+|---|---|
+| `src/hwoas/curve/` | Bootstrap and interpolation |
+| `src/hwoas/model/` | Hull-White formulas and calibration |
+| `src/hwoas/pricing/` | Finite-difference solver, OAS, duration |
+| `scripts/`, `scripts/checks/` | Main results; checks and alternative methods |
+| [`results/`](results/README.md) | Output files and the script that writes each one |
+| [`docs/methodology.md`](docs/methodology.md) | Choices, evidence and limitations; starts with a one-page summary |
 
 ## Data
 
-The Bloomberg data used for the callable bond paper are included in `data/raw/bloomberg/`, together with the screenshots they were transcribed from; they remain subject to Bloomberg's terms of use. Fannie Mae PoolTalk data are not included. `data/DATA_SOURCES.md` lists every security, field and date used. Treasury yields are public and included.
+[`data/DATA_SOURCES.md`](data/DATA_SOURCES.md) lists every input. Treasury and Federal Reserve data are public. Bloomberg values were typed in from terminal screens or exported from the terminal, and remain subject to Bloomberg's terms of use; the screenshots are not published. Tests that need Bloomberg data are skipped when the files are absent.
 
-| Source | Data | In this repository |
-|---|---|---|
-| U.S. Treasury (treasury.gov) | Daily Treasury Par Yield Curve Rates | Yes: `data/raw/treasury/daily-treasury-rates-<year>.csv`, one file per year |
-| Bloomberg | SOFR curve members and fixings, SOFR futures settlements, swaption volatilities (VCUB), FHLB bond terms and BVAL prices | Yes: `data/raw/bloomberg/` |
-| Bloomberg | TBA prices, OAS settings, pool factor history (MBS part) | No: place files in `data/raw/bloomberg/` |
-| Fannie Mae PoolTalk | Pool characteristics, loan-level and servicer data | No: place files in `data/raw/pooltalk/` |
+## Limitations
 
-All inputs are as of the T-date close (2026-11-23). Data published after T are excluded from estimation and used only for out-of-sample checks.
+- One bond on one date. The results do not show how the model performs over time.
+- The OAS has not yet been compared with Bloomberg's.
+- Curve quotes and bond prices are not from the same moment. This could move the OAS by up to 3 bp.
+- Only at-the-money volatilities are used, although the call strike is 50 to 66 bp away from the forward rates.
+- The issuer is assumed to call whenever it is optimal. If it missed half of those calls, the OAS would be 8.5 bp higher.
 
-## Setup and reproduction
-
-Requires Python 3.10 or later. From the repository root:
-
-```bash
-python -m pip install -e ".[dev]"   # install the hwoas package and test tools
-python -m pytest                    # run the tests
-python scripts/load_par_yields.py   # rebuild the T-date Treasury curve input
-```
-
-Use `python -m pip` rather than `pip` so the package is installed into the same Python that runs the code.
-
-Run parameters such as the trade date are set once in `config.yaml`; command-line flags override them for a single run (see `python scripts/load_par_yields.py --help`).
+**Next:** agency MBS with Monte Carlo simulation (not in this repository yet).

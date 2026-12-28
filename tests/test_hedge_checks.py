@@ -1,17 +1,15 @@
-"""Moved curves, hedge construction and the stored results of scripts/hedge_checks.py."""
+"""Moved curves, hedge construction and the stored results of scripts/checks/hedge_checks.py."""
 
-import sys
 from pathlib import Path
 
+import hedge_checks as hc
 import numpy as np
 import pandas as pd
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import hedge_checks as hc                                          # noqa: E402
-from investor_analysis import BumpedCurve                          # noqa: E402
+from hwoas.study import BumpedCurve
 
+ROOT = Path(__file__).resolve().parents[1]
 read = lambda f: pd.read_csv(ROOT / "results" / f"{f}.csv")
 
 
@@ -20,6 +18,7 @@ def pos():
     return hc.deep_dive()[0]
 
 
+@pytest.mark.bloomberg
 def test_flat_and_key_rate_moves_match_the_production_bumps(pos):
     t = np.array([0.1, 0.8, 1.3, 2.0, 2.85])
     assert hc.MovedCurve(pos.curve, hc.flat(25)).df(t) == pytest.approx(BumpedCurve(pos.curve, 25).df(t), rel=1e-14)
@@ -28,11 +27,13 @@ def test_flat_and_key_rate_moves_match_the_production_bumps(pos):
         assert hc.MovedCurve(pos.curve, move).df(t) == pytest.approx(BumpedCurve(pos.curve, 10, k).df(t), rel=1e-14)
 
 
+@pytest.mark.bloomberg
 def test_treasury_history_stops_at_the_trade_date(pos):
     h = hc.treasury_history()
     assert h.index.max() == hc.TRADE and not h.isna().any().any()
 
 
+@pytest.mark.bloomberg
 def test_swaps_start_at_zero_and_hedge_matches_the_key_rates(pos):
     assert np.abs(pos.swaps(hc.flat(0))).max() < 1e-12
     kr, M = pos.key_rates(hc.flat(0))

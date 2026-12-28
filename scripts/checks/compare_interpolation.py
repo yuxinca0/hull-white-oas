@@ -23,12 +23,10 @@ from scipy.interpolate import CubicSpline
 
 from hwoas.config import load_config
 from hwoas.curve.bootstrap import bootstrap
-from hwoas.curve.sofr_curve import CurveInputs, formal_inputs
 from hwoas.curve.interpolation import TRInterpolator
+from hwoas.curve.sofr_curve import CurveInputs, formal_inputs
 from hwoas.plotting import BENCHMARK, COLORS, KNOT, MODEL, NOTE, figure, save
-
-ROOT = Path(__file__).resolve().parents[1]
-
+from hwoas.study import FIG, RES, ROOT
 
 # --------------------------------------------------------------------- variants
 # Each alternative only changes how the spline is built; everything else
@@ -202,7 +200,7 @@ def main() -> None:
     if args.cutoffs:
         base = float(cfg["curve"]["cutoff_years"])
         table = cutoff_sensitivity(inputs, args.cutoffs, base)
-        out_csv = ROOT / "results" / "cutoff_sensitivity.csv"
+        out_csv = RES / "cutoff_sensitivity.csv"
         out_csv.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(out_csv, index=False, float_format="%.4f")
         print(f"Trade date {tag}, base cutoff {base:g}Y")
@@ -214,10 +212,10 @@ def main() -> None:
     cutoff = cutoff_knot(inputs, cutoff)
 
     table = summarize(curves, cutoff)
-    out_csv = ROOT / "results" / "interpolation_comparison.csv"
+    out_csv = RES / "interpolation_comparison.csv"
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(out_csv, index=False, float_format="%.4f")
-    plot(curves, cutoff, tag, ROOT / "figures" / "forward_curve_boundary_conditions.png")
+    plot(curves, cutoff, tag, FIG / "forward_curve_boundary_conditions.png")
 
     print(f"Trade date {tag}, cutoff {round(cutoff)}Y")
     print(table.drop(columns="description").to_string(index=False, float_format=lambda x: f"{x:.2f}"))

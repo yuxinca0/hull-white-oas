@@ -5,8 +5,7 @@ from datetime import date
 import pytest
 
 from hwoas.curve.sofr_curve import replication_inputs
-from hwoas.dates import (act360, add_business_days, fd_holidays, is_business_day, modified_following,
-                         subtract_business_days, swap_schedule)
+from hwoas.dates import act360, add_business_days, fd_holidays, is_business_day, modified_following, subtract_business_days, swap_schedule
 from hwoas.marketdata import sofr as md
 
 EFFECTIVE = date(2026, 11, 25)
@@ -55,6 +54,7 @@ def test_18m_has_front_stub():
                                         (date(2027, 5, 25), date(2028, 5, 25))]
 
 
+@pytest.mark.bloomberg
 @pytest.mark.parametrize("version", ["futures_ois", "ois"])
 def test_knot_dates_match_bloomberg(version):
     inputs = replication_inputs(version)
