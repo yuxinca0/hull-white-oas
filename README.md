@@ -23,35 +23,7 @@ This project values a callable agency bond, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, e
 
 ## Method
 
-```mermaid
-flowchart TD
-    quotes["<b>SOFR swap quotes</b><br/>25 OIS rates, FOMC dates"]
-    vols["<b>Swaption volatilities</b><br/>at-the-money, normal"]
-    bond["<b>Bond terms and price</b><br/>FHLB 5% 09/28/29"]
-
-    curve["<b>SOFR curve</b><br/>curve/bootstrap.py"]
-    model["<b>Hull-White calibration</b><br/>model/calibration.py<br/>a = 0.0854, σ = 131.46 bp"]
-    oas["<b>Price and OAS</b><br/>pricing/pde.py<br/>pricing/callable_bond.py<br/>OAS = 22.7 bp at 99.38"]
-
-    risk["<b>Rate risk and hedge</b><br/>pricing/risk.py<br/>duration = 1.66 years"]
-    peers["<b>Price from comparables</b><br/>scripts/pricing_analysis.py<br/>implied price = 99.26"]
-
-    quotes --> curve
-    curve --> oas
-    curve --> model
-    vols ---> model
-    model --> oas
-    bond ----> oas
-    oas --> risk
-    oas --> peers
-
-    classDef input fill:#EFEFEF,stroke:#5E5E5E,color:#2C2C2C
-    classDef step fill:#EEEDFE,stroke:#534AB7,color:#26215C
-    classDef output fill:#E1F5EE,stroke:#0F6E56,color:#04342C
-    class quotes,vols,bond input
-    class curve,model,oas step
-    class risk,peers output
-```
+<img src="docs/pricing_flow.png" width="680" alt="Flowchart: swap quotes give the SOFR curve; the curve and swaption volatilities give the Hull-White model; the curve, model and bond price give the OAS, then rate risk and a price from comparable bonds">
 
 Paths are under `src/hwoas/` unless they start with `scripts/`. The price from comparables applies the same model to five similar bonds; this bond's own price is not used there.
 
