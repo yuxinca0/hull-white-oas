@@ -23,6 +23,38 @@ This project values a callable agency bond, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, e
 
 ## Method
 
+```mermaid
+flowchart TD
+    quotes["<b>SOFR swap quotes</b><br/>25 OIS rates, FOMC dates"]
+    vols["<b>Swaption volatilities</b><br/>at-the-money, normal"]
+    bond["<b>Bond terms and price</b><br/>FHLB 5% 09/28/29"]
+
+    curve["<b>SOFR curve</b><br/>curve/bootstrap.py"]
+    model["<b>Hull-White calibration</b><br/>model/calibration.py<br/>a = 0.0854, σ = 131.46 bp"]
+    oas["<b>Price and OAS</b><br/>pricing/pde.py<br/>pricing/callable_bond.py<br/>OAS = 22.7 bp at 99.38"]
+
+    risk["<b>Rate risk and hedge</b><br/>pricing/risk.py<br/>duration = 1.66 years"]
+    peers["<b>Price from comparables</b><br/>scripts/pricing_analysis.py<br/>implied price = 99.26"]
+
+    quotes --> curve
+    curve --> oas
+    curve --> model
+    vols ---> model
+    model --> oas
+    bond ----> oas
+    oas --> risk
+    oas --> peers
+
+    classDef input fill:#EFEFEF,stroke:#5E5E5E,color:#2C2C2C
+    classDef step fill:#EEEDFE,stroke:#534AB7,color:#26215C
+    classDef output fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+    class quotes,vols,bond input
+    class curve,model,oas step
+    class risk,peers output
+```
+
+Paths are under `src/hwoas/` unless they start with `scripts/`. The price from comparables applies the same model to five similar bonds; this bond's own price is not used there.
+
 1. **Curve.** 25 SOFR OIS quotes are solved together by Newton's method. Short-end forwards change only on FOMC days.
 2. **Model.** Mean reversion *a* = 0.0854 comes from 12 swaptions near the bond, and volatility *σ* = 131.46 bp from the 8 swaptions that match its call dates and maturity.
 3. **Price.** A Crank-Nicolson solver works backward from maturity and applies each call on its notice date, 5 business days before the call date.
