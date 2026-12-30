@@ -11,3 +11,11 @@ paths:                   # relative to the repository root; {year} and {date} co
 
 curve:
   cutoff_years: 3.0      # linear in T*R up to here, cubic spline beyond; must be a curve tenor
+
+mbs:                     # base case of the agency MBS part; its market data are read from private/mbs/
+  expiries: [6M, 1Y, 2Y, 3Y, 4Y, 5Y, 7Y, 10Y]   # swaptions for a and sigma
+  tenors: [2, 10]
+  paths: 1024            # Sobol paths per randomization, a power of two
+  randomizations: 10
+  period: 2024-10        # 12 months whose speeds set the level of turnover and refinancing (provisional)
+  lag: 1                 # months from mortgage rate to prepayment

@@ -2,8 +2,9 @@
 
   python run_all.py            headline results: curve input, OAS, spreads, duration, price from comparable bonds
   python run_all.py --all      every file in results/ and figures/, including the checks in scripts/checks/
+  python run_all.py --mbs      the agency MBS results; needs the licensed inputs in private/mbs/
   python run_all.py --check    recompute the headline results, compare them with the files in results/ and put the
-                               stored files back; exits with an error if a value differs (add --all for every file)
+                               stored files back; exits with an error if a value differs (add --all or --mbs for those files)
 
 Comparison: relative tolerance 1e-3 or absolute 2e-4, whichever is larger; run times are ignored.
 """
@@ -52,6 +53,8 @@ EVERYTHING = [
     "scripts/make_figures.py",
 ]
 
+MBS = ["scripts/run_mbs.py", "scripts/checks/mbs_checks.py"]
+
 
 def run(commands: list[str]) -> None:
     for command in commands:
@@ -99,9 +102,10 @@ def check(commands: list[str]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--all", action="store_true", help="also run the checks and draw every figure")
+    parser.add_argument("--mbs", action="store_true", help="agency MBS results only; needs private/mbs/")
     parser.add_argument("--check", action="store_true", help="compare with the stored results instead of replacing them")
     args = parser.parse_args()
-    commands = EVERYTHING if args.all else HEADLINE
+    commands = MBS if args.mbs else EVERYTHING if args.all else HEADLINE
     if args.check:
         return check(commands)
     run(commands)

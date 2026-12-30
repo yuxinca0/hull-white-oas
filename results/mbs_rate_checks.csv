@@ -1,0 +1,7 @@
+quantity,closed_form,simulated,standard_error
+"payer swaption 1Y x 10Y, bp of notional",302.464361,302.499335,0.046042
+"payer swaption 5Y x 10Y, bp of notional",520.726414,520.728117,0.044459
+"payer swaption 10Y x 10Y, bp of notional",531.464340,531.304758,0.083475
+"discount factor, 5.0Y",0.801088,0.801075,0.000007
+"discount factor, 10.0Y",0.636453,0.636433,0.000022
+"discount factor, 29.0Y",0.262881,0.262925,0.000142

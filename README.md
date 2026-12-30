@@ -1,10 +1,15 @@
-# Callable Bond Pricing: One-Factor Hull-White Model
+# Pricing Callable Bonds and Agency MBS under Hull-White
 
 [![tests](https://github.com/yuxinca0/hull-white-oas/actions/workflows/tests.yml/badge.svg)](https://github.com/yuxinca0/hull-white-oas/actions/workflows/tests.yml)
 
-This project values a callable agency bond, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, eight quarterly call dates from 09/28/27), on 2026-11-23. It builds the SOFR curve, calibrates a one-factor Hull-White model to swaption volatilities, prices the bond with a finite-difference solver, and measures its option-adjusted spread (OAS), its rate risk, and its value against similar FHLB bonds.
+This project values two bonds that the borrower can repay early, on 2026-11-23, with one SOFR curve and one model of interest rates (one-factor Hull-White):
 
-## Results
+- **A callable agency bond**, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, eight quarterly call dates from 09/28/27), priced with a finite-difference (PDE) solver.
+- **An agency mortgage pool**, Fannie Mae 6.5% CB8012 with small loans, priced with Monte Carlo against the FNCL 6.5 TBA, the benchmark contract for such pools.
+
+For both it measures the option-adjusted spread (OAS) and the rate risk.
+
+## Results: callable bond
 
 | Measure | Value |
 |---|---|
@@ -21,7 +26,22 @@ This project values a callable agency bond, FHLB 5% 09/28/29 (CUSIP 3130BCAL7, e
 
 ![Z-spread split into OAS and option cost](figures/spread_decomposition.png)
 
-## Method
+## Results: mortgage pool
+
+| Measure | TBA | Pool CB8012 |
+|---|---|---|
+| Model pay-up of the pool over the TBA | | **47.7/32** (two standard errors 0.27/32) |
+| OAS | 76.7 bp | 77.2 bp |
+| Effective duration | 3.58 years | 3.89 years |
+| Effective convexity, divided by 100 | −1.91 | −1.15 |
+
+- Small loans refinance less, so the pool gains more when rates fall: 3.5 points against 2.7 for a 100 bp move.
+- The simulation is accurate, but the answer depends on how fast borrowers prepay. Speeds from other years since 2018 move the pay-up by −11 to +11/32.
+- With these assumptions the gap between model and market changes sign. **The data do not show whether the pool is cheap or rich.** The speed level is provisional and will be set again from dealer forecasts.
+
+![Change in the pay-up by assumption](figures/mbs_pay_up_sensitivity.png)
+
+## Method: callable bond
 
 <img src="docs/pricing_flow.png" width="680" alt="Flowchart: swap quotes give the SOFR curve; the curve and swaption volatilities give the Hull-White model; the curve, model and bond price give the OAS, then rate risk and a price from comparable bonds">
 
@@ -32,13 +52,23 @@ Paths are under `src/hwoas/` unless they start with `scripts/`. The price from c
 3. **Price.** A Crank-Nicolson solver works backward from maturity and applies each call on its notice date, 5 business days before the call date.
 4. **OAS.** Brent's method finds the constant spread over SOFR that makes the model price equal the market price.
 
-The curve, calibration and pricing code is written from scratch to show how each step works. Libraries provide only basic pieces: array operations, the tridiagonal solve inside each PDE step, the normal distribution function and simple linear interpolation. The results are checked against SciPy, NumPy and closed-form formulas. A [table in the methodology](docs/methodology.md#numerical-methods-and-where-they-are) lists each numerical method, its file and its check.
+## Method: mortgage pool
+
+Code in `src/hwoas/mbs/`. The curve is the same; *a* = 0.0391 and *σ* = 117.2 bp come from 16 swaptions on 2-year and 10-year swaps.
+
+1. **Rates.** 10 × 1,024 Sobol paths with a Brownian bridge, drawn from the exact distribution of the model.
+2. **Mortgage rate.** 10-year swap rate plus today's spread.
+3. **Prepayments.** Housing turnover plus a refinancing curve that depends on loan size, estimated on Freddie Mac loan-level data.
+4. **Value.** The TBA price gives its OAS. The pool priced at that OAS gives the pay-up.
+
+The curve, calibration and pricing code is written from scratch to show how each step works. Libraries provide only basic pieces: array operations, Sobol points, the tridiagonal solve inside each PDE step, the normal distribution function and simple linear interpolation. The results are checked against SciPy, NumPy and closed-form formulas. A [table in the methodology](docs/methodology.md#numerical-methods-and-where-they-are) lists each numerical method, its file and its check.
 
 ## How it is checked
 
-- 220 tests, run on Python 3.10 and 3.13.
+- 232 tests, run on Python 3.10 and 3.13. One needs licensed inputs and is skipped without them.
 - The OAS from the finite-difference solver and from a separate numerical integration agree to 0.001 bp after grid extrapolation.
 - The curve code reproduces Bloomberg's discount factors to 7.5 × 10⁻⁷ up to 20 years when given the same inputs.
+- Simulated discount factors and swaption prices match the closed-form formulas.
 
 ## Run it
 
@@ -46,11 +76,12 @@ Requires Python 3.10 or later.
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m pytest -m "not slow"   # 199 tests, under a minute
-python -m pytest                 # all 220 tests, about 2 minutes
+python -m pytest -m "not slow"   # 211 tests, under a minute
+python -m pytest                 # all 232 tests, about 2 minutes
 python run_all.py                # headline results, about 2 minutes
 python run_all.py --check        # recompute them and compare with results/
-python run_all.py --all          # every result and figure, about 20 minutes
+python run_all.py --all          # every callable-bond result and figure, about 20 minutes
+python run_all.py --mbs          # mortgage results, about 1 minute; needs licensed inputs
 ```
 
 Price a quote (about 15 seconds):
@@ -82,20 +113,20 @@ Value      comparables imply OAS 30.1 bp, price 99.256
 | `src/hwoas/curve/` | Bootstrap and interpolation |
 | `src/hwoas/model/` | Hull-White formulas and calibration |
 | `src/hwoas/pricing/` | Finite-difference solver, OAS, duration |
+| `src/hwoas/mbs/` | Rate paths, prepayment model, cash flows, OAS and risk of the mortgage pool |
 | `scripts/`, `scripts/checks/` | Main results; checks and alternative methods |
 | [`results/`](results/README.md) | Output files and the script that writes each one |
 | [`docs/methodology.md`](docs/methodology.md) | Choices, evidence and limitations; starts with a one-page summary |
 
 ## Data
 
-[`data/DATA_SOURCES.md`](data/DATA_SOURCES.md) lists every input. Treasury and Federal Reserve data are public. Bloomberg values were typed in from terminal screens or exported from the terminal, and remain subject to Bloomberg's terms of use; the screenshots are not published. Tests that need Bloomberg data are skipped when the files are absent.
+[`data/DATA_SOURCES.md`](data/DATA_SOURCES.md) lists every input. Treasury and Federal Reserve data are public. Bloomberg values were typed in from terminal screens or exported from the terminal, and remain subject to Bloomberg's terms of use; the screenshots are not published. Tests that need Bloomberg data are skipped when the files are absent. The mortgage inputs (Bloomberg, Fannie Mae PoolTalk, Freddie Mac loan data) are not in the repository; their results are model outputs only.
 
 ## Limitations
 
-- One bond on one date. The results do not show how the model performs over time.
-- The OAS has not yet been compared with Bloomberg's.
+- One bond and one pool on one date. The results do not show how the models perform over time.
+- The callable bond's OAS has not yet been compared with Bloomberg's.
+- The prepayment model missed the speed-up of late 2025 and the slowdown of 2026Q3. An unseen quarter is still needed to test it.
 - Curve quotes and bond prices are not from the same moment. This could move the OAS by up to 3 bp.
 - Only at-the-money volatilities are used, although the call strike is 50 to 66 bp away from the forward rates.
 - The issuer is assumed to call whenever it is optimal. If it missed half of those calls, the OAS would be 8.5 bp higher.
-
-**Next:** agency MBS with Monte Carlo simulation (not in this repository yet).

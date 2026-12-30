@@ -15,12 +15,13 @@ Start with this table. Each row links to a section with the same eight parts: pu
 | [Duration](#duration-street-convention-vs-model), [checks](#duration-and-hedge-checks) | Effective duration 1.66 years against 2.60 by yield to worst | Slope of actual on predicted daily price changes 0.93 (standard error 0.15) | 15 daily changes of evaluated prices |
 | [Peers](#peer-relative-value), [relative value and hedge](#investor-analysis-ranking-relative-value-and-hedge) | OAS of four FHLB callables; hedge with 1Y, 2Y and 3Y swaps | The bond has the lowest OAS in every case tested | Four bonds on one date; bid–ask ranges overlap |
 | [Price from comparable bonds](#pricing-from-comparable-bonds), [checks](#checks-of-the-price-from-comparables) | Line of OAS on moneyness through five bonds: 99.26 against a market mid of 99.38 | Leave-one-out errors inside half the bid–ask spread for all five bonds on 11/23, for 70 of 80 over 16 dates | All prices are BVAL evaluations, not trades |
+| [Agency MBS](#part-iv-mortgage-pass-through-oas) | Monte Carlo OAS of the FNCL 6.5 TBA and of low-balance pool CB8012: model pay-up 47.7/32 | Discount factors and swaptions on the paths match closed forms; two standard errors of the pay-up are 0.27/32 | The prepayment level is provisional. Past speed levels move the pay-up by −11 to +11/32, so the gap to the market has no clear sign |
 
-**Status.** Parts I to III are implemented. A lattice (tree) and Monte Carlo pricing are not implemented, and Part IV (agency MBS) is not written.
+**Status.** All four parts are implemented. The prepayment level of Part IV is provisional. A lattice (tree) is not implemented.
 
 ## Numerical methods and where they are
 
-The twelve methods below are written in this project. The library routines in the last column serve as test benchmarks.
+The fourteen methods below are written in this project. The library routines in the last column serve as test benchmarks.
 
 | Method | Used for | Code | Checked against |
 |---|---|---|---|
@@ -35,9 +36,11 @@ The twelve methods below are written in this project. The library routines in th
 | Bilinear interpolation | Swaption volatilities between quoted points | [`marketdata/vols.py`](../src/hwoas/marketdata/vols.py) | Quoted values returned at the grid points only |
 | Crank-Nicolson finite differences | Price of the callable bond | [`pricing/pde.py`](../src/hwoas/pricing/pde.py) | Closed forms; the quadrature below |
 | Trapezoidal rule | Second price of the callable bond, by backward induction (check only) | [`pricing/quadrature.py`](../src/hwoas/pricing/quadrature.py) | The PDE; discounted cash flows without the call |
+| Exact simulation of the short rate and its integral | MBS rate paths | [`mbs/rates.py`](../src/hwoas/mbs/rates.py) | Closed-form discount factors and swaptions |
+| Brownian bridge | Order of the Sobol normals on MBS paths | [`mbs/rates.py`](../src/hwoas/mbs/rates.py) | Orthogonality |
 | Cholesky factorization | Two-factor model and quadrature (check only) | [`model/gaussian.py`](../src/hwoas/model/gaussian.py) | `numpy.linalg.cholesky` |
 
-Three library routines are called directly by the code in `src/hwoas/`: `scipy.linalg.solve_banded` (the tridiagonal system of each PDE time step), `scipy.special.ndtr` (normal distribution function, in the option formulas) and `numpy.interp` (linear interpolation, in the cell averaging of the PDE and in the key-rate bumps). NumPy is used for array operations throughout.
+Five library routines are called directly by the code in `src/hwoas/`: `scipy.stats.qmc.Sobol` (scrambled Sobol points) and `scipy.special.ndtri` (inverse normal distribution) for the MBS paths, `scipy.linalg.solve_banded` (the tridiagonal system of each PDE time step), `scipy.special.ndtr` (normal distribution function, in the option formulas) and `numpy.interp` (linear interpolation, in the cell averaging of the PDE and in the key-rate bumps). NumPy is used for array operations throughout.
 
 ---
 
@@ -48,7 +51,7 @@ Three library routines are called directly by the code in `src/hwoas/`: `scipy.l
 | I | Yield curve construction | SOFR OIS swap quotes on the trade date | Discount factors, zero and forward rates at any maturity |
 | II | Hull-White model and calibration | Yield curve, swaption volatilities | Calibrated mean reversion and volatility |
 | III | Callable bond pricing | Hull-White model, bond terms, market prices | Price, OAS, duration, convexity (PDE; checked by quadrature) |
-| IV | Mortgage pass-through OAS (not implemented) | Hull-White model, pool data, TBA price | Fair price, pay-up, OAS, risk measures |
+| IV | Mortgage pass-through OAS | Hull-White model, pool data, TBA price, loan-level prepayments | Pay-up, OAS gap, risk measures (Monte Carlo) |
 
 **Notation.** Time is measured in years from the trade date T = 2026-11-23. Rates are continuously compounded.
 
@@ -1592,7 +1595,135 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 ## Part IV. Mortgage Pass-Through OAS
 
-*Not implemented.*
+### Monte Carlo OAS of a pool against the TBA
+
+#### i. Purpose
+
+Answer one question on 2026-11-23: how much more than the FNCL 6.5 TBA should pool CB8012 cost, and is any gap to the market price real value or payment for prepayment risk? CB8012 is a Fannie Mae 30-year 6.5% pool of low-balance loans (\$150–200 thousand). Small loans refinance less, so the pool trades above the TBA. The difference is the pay-up.
+
+#### ii. Overview
+
+1. Calibrate one-factor Hull-White to 16 at-the-money swaptions that matter for mortgages.
+2. Simulate monthly rate paths and turn the 10-year swap rate into a mortgage rate on each path.
+3. Turn the mortgage rate into prepayments and prepayments into cash flows, for the TBA collateral and for the pool.
+4. Solve the TBA's OAS from its price. Price the pool at that OAS: this gives the pay-up. Solve the pool's own OAS from its price: the difference is the OAS gap.
+
+**Result.** The model pay-up is 47.7/32 and the OAS gap +0.4 bp. Reasonable prepayment assumptions move the pay-up by −11 to +11/32 and change the sign of the gap to the market. **The conclusion is therefore: cannot tell.**
+
+#### iii. Data
+
+| Input | Source | In the repository |
+|---|---|---|
+| SOFR curve, swaption volatilities | Parts I and II | Yes |
+| TBA and pool prices, TBA collateral assumption, mortgage rate | Bloomberg (OAS1, BVAL) | No, `private/mbs/inputs.yaml` |
+| Pool characteristics | Fannie Mae PoolTalk | No |
+| Past mortgage rates | FRED, MORTGAGE30US; weeks up to the trade date only | No |
+| Prepayment history | Freddie Mac Single-Family Loan-Level Dataset, sample files, 30-year fixed, 2018–2026 originations, months up to 2025-09 | No; the estimated parameters are in `data/processed/prepayment_parameters.json` |
+
+The licensed inputs stay on the author's computer. The files in `results/` hold model outputs only. The comparison with market prices and with Bloomberg's OAS1 is written to `private/mbs/results/`.
+
+#### iv. Specification
+
+**Calibration.** One $a$ and one $\sigma$, least squares on normal volatilities, tenors 2Y and 10Y, expiries 6M, 1Y, 2Y, 3Y, 4Y, 5Y, 7Y, 10Y: $a = 0.0391$, $\sigma = 117.2$ bp. The callable-bond parameters are not used here.
+
+**Rate paths.** With $x_t = r_t - f(0,t) = g_t + \tfrac{1}{2}\sigma^2 B(t)^2$ and $B(t) = (1 - e^{-at})/a$,
+
+$$
+\begin{aligned}
+dg &= -a\,g\,dt + \sigma\,dW, \qquad I_t = \int_0^t g_u\,du \\
+D_t &= P(0,t)\,\exp\!\left(-I_t - \tfrac{1}{2}\operatorname{Var}(I_t)\right)
+\end{aligned}
+$$
+
+$(g, I)$ is drawn from its exact joint normal distribution at the payment dates, so the step size causes no error there. Scrambled Sobol points are mapped to increments by a Brownian bridge: 10 independent scramblings of 1,024 paths.
+
+**Mortgage rate.** $M_t = M_0 + (S^{10Y}_t - S^{10Y}_0)$ with $M_0$ the mortgage rate observed on the trade date. This equals the 10-year swap rate plus today's spread.
+
+**Prepayment.** For incentive $x$ = note rate − mortgage rate one month earlier:
+
+$$
+\begin{aligned}
+\text{turnover} &= k_T\,T_0\,s_{size}\,\text{season}(m)\,\min(1, age/\rho_T)\,e^{\beta \min(x,0)} \\
+\text{refinancing} &= \frac{k_R\,R_{max}\,q_{size}}{1 + e^{-(x - x_0)/w}}\,\min(1, age/\rho_R)\,e^{-\theta b} \\
+SMM &= 1 - (1 - \text{turnover})(1 - \text{refinancing})
+\end{aligned}
+$$
+
+$b$ is the average of $\max(x,0)$ over the previous 24 months (burnout); $\theta = 0$ in the base case. The shape is estimated by maximum likelihood on all months up to 2025-09. The two multipliers $k_T = 0.94$ and $k_R = 0.60$ are estimated on the last 12 of those months. A loan of \$150–200 thousand has 0.37 times the refinancing and 1.42 times the turnover of a loan of \$400–550 thousand.
+
+**Cash flows.** One average loan per pool; level payment at the WAC; the investor receives the coupon and all principal. Settlement 2026-12-10, 9 days of accrued interest (30/360), first payment 2027-01-25, actual delay 24 days.
+
+**Price and OAS.**
+
+$$
+\text{clean price} = \frac{100}{P(0,t_s)}\,\mathbb{E}\Big[\sum_k C_k\,D_{t_k}\,e^{-s\,(t_k - t_s)}\Big] - \text{accrued}
+$$
+
+Brent's method solves for the spread $s$. Both securities use the same paths.
+
+**Risk.** All par OIS quotes ±25 bp and a new bootstrap, at a fixed OAS, with the same random numbers. Convexity is divided by 100, as on Bloomberg. Key rates 6M, 2Y, 5Y, 10Y, 20Y, 30Y. The scenario table is a full revaluation.
+
+**When a conclusion is allowed (set before the results).** Two standard errors at most 1/32 on the pay-up, 1 bp on the OAS and 0.05 years on the duration. The gap to the market must keep its sign and exceed 2/32 for every assumption and in two joint cases. Otherwise the answer is "cannot tell".
+
+#### v. Rationale
+
+- **Monte Carlo:** prepayments depend on past rates (lag, burnout), so a backward solver on the current rate is not enough.
+- **One factor:** it shares closed forms with Part II. Bloomberg's index methodology (2026, p. 81) and LSEG's index guide (2026, p. 40) use Libor-market-type models for US securitized or mortgage bonds. A separate five-factor, shifted-lognormal market model fitted to the same swaptions changed the pay-up by −0.9 to +0.8/32, and by −2.5 to +1.1/32 when the 2Y–10Y correlation runs from 0.81 to 0.90. That model is not in the repository, because its correlation and volatility functions have no source yet.
+- **2Y and 10Y swaptions:** Stein et al. (2010, p. 16) and Levin (2004, p. 77) use these tenors, the main mortgage hedges. No public source of the last five years names the same cells.
+- **10Y swap plus a constant spread:** LSEG Yield Book (2025), New York Fed Staff Report 674 (2018, p. 28, note 38) and CBO (2014, p. 29) use this form.
+- **Turnover plus a refinancing S-curve:** Berger et al. (2024) and the Federal Reserve's note on its MBS model (2024) use this structure.
+- **Long-run shape, recent level:** Parrent (2023, p. 15) and RiskSpan (2022) describe this practice. The 12-month window is our own choice.
+- **25 bp moves of the par curve at a fixed OAS:** Bloomberg (2026, pp. 103–104) and LSEG (2026, pp. 131–132).
+- **Sobol with a Brownian bridge:** the default of LSEG's Open Source Risk Engine. No public source describes the sampling of a current MBS model.
+
+#### vi. Alternatives
+
+| Alternative | Result | Decision |
+|---|---|---|
+| Antithetic paths with a control variate, 10,000 paths | Misses the accuracy target for the TBA OAS | Not used |
+| Refinancing lag of 2 or 3 months | Worse likelihood by 498 and 2,095; the first gap is not statistically clear. Pay-up −1.1 and −3.5/32 | 1 month, others in the range |
+| Burnout strength above zero | None of the forms tried improved the forecast of 2025-10 to 2026-06 | Scenarios 0.2, 0.4, 0.8 |
+| Two borrower groups, fast and slow | No better forecast (error 4.98 against 4.93 without) | Not used |
+| Several loans per pool, grouped by note-rate quartile | Pay-up −0.5 to −0.7/32 | One average loan |
+| Two prepayment multipliers fitted to eight TBA prices | Failed all three tests written beforehand: OAS error 7.9 bp (limit 5), multiplier 3.11 (limit 3), out-of-sample price error 6.6/32 (limit 4) | Not used for conclusions |
+
+#### vii. Assumptions and Limitations
+
+![Change in the pay-up by assumption](../figures/mbs_pay_up_sensitivity.png)
+
+| Assumption | Pay-up change, 1/32 |
+|---|---|
+| Speed level: any 12 months from 2018-10 to 2025-09 | −11.4 to +10.8 |
+| Burnout 0.2 to 0.8 | −4.1 to +4.6 |
+| Low-balance refinancing 0.38 to 0.33 of a TBA loan (stress 0.23) | −0.9 to +6.8 (+25.5) |
+| Low-balance turnover equal to a TBA loan | +5.9 |
+| TBA loans above \$550 thousand | +4.2 |
+| Refinancing lag 2 to 3 months | −1.1 to −3.5 |
+| Mortgage-rate formula (stress 0.7 × 10Y) | −3.0 to +3.5 (−6.8) |
+| Swaptions used | −0.1 to +1.4 |
+| Joint cases | −8.1 and +49.5 |
+
+- **The speed level is provisional.** The multipliers will be set again from dealer forecasts of 2026-11-23. One paper (Staff Report 674) does this directly. The multipliers used now failed part of their own test: average speeds of 2025Q4 and 2026Q1 are still 6.4 and 5.5 points too low.
+- **The range is too narrow on the slow side.** Actual speeds of the 6.0–7.0% coupons in 2026Q3 averaged 18.95 CPR, below the lowest value the historical range allows (21.53).
+- **Changes do not add up.** The low joint case (−8.1) is smaller in size than the largest single change (−11.4), because the effects interact. The joint cases are not bounds and carry no probability.
+- **OAS gap is not cheapness.** It also contains payment for prepayment risk, liquidity and model error. This project cannot separate them.
+- **Constant $\sigma$, at-the-money volatilities only.** A time-dependent $\sigma$ changes the pay-up by 0.1 to 0.2/32. Skew is estimated at −0.1 to +1.0/32, from other dates.
+- **Settlement of the pool price is unconfirmed.** If it is two weeks earlier than assumed, the gap to the market is about 3/32 larger.
+- **One pool on one date.**
+
+#### viii. Testing
+
+| Check | Measured | Where |
+|---|---|---|
+| Simulated discount factors against the curve | Within 0.0001 at 5, 10 and 29 years | `results/mbs_rate_checks.csv` |
+| Simulated 10-year payer swaptions against the closed form | Within 0.2 bp of notional | `results/mbs_rate_checks.csv`, `test_simulated_swaption_matches_jamshidian` |
+| Two standard errors with 10 × 1,024 paths | Pay-up 0.27/32, OAS gap 0.17 bp, TBA OAS 0.27 bp | `results/mbs_convergence.csv` |
+| No prepayment: principal and interest form a level payment | Relative error below $10^{-9}$ | `test_cash_flows_without_prepayment_are_an_annuity` |
+| No volatility, no prepayment: OAS equals the static spread | $10^{-8}$ | `test_oas_without_volatility_and_prepayment_is_the_static_spread` |
+| Same collateral on both sides | Pay-up and OAS gap are zero | `test_identical_collateral_has_no_pay_up` |
+| Base case | 47.7/32 and +0.4 bp, the same as the one-off script used while the methods were chosen | `test_base_case_regression` (needs the licensed inputs) |
+
+Not done yet: an out-of-sample test of the speeds. All data up to 2026Q3 have been seen; the next unseen release is FHFA's report for 2026Q4.
 
 ---
 
@@ -1600,6 +1731,7 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | IV Agency MBS | New package `src/hwoas/mbs/`, `scripts/run_mbs.py`, `scripts/checks/mbs_checks.py`, `scripts/checks/estimate_prepayment.py`, `tests/test_mbs.py` (12 tests), `run_all.py --mbs`, section `mbs` in `config.yaml`, results `mbs_*.csv` (six) and `data/processed/prepayment_parameters.json`. Part IV written. No callable-bond code or result changes | Second product of the project: path-dependent cash flows need Monte Carlo and a prepayment model |
 | 2026-12-28 | Code style | `scripts/run_callable.py` split into one function per table and figure; type annotations for all of `src/hwoas/`, checked for presence by ruff; interfaces for a curve (`curve/base.py`), a curve instrument and a calibration model; `end_date` and `convexity` are declared fields of the instruments. No value changes | Easier to read; nothing is attached to an object after it is created |
 | 2026-12-28 | III Pricing tool | New `scripts/price_bond.py` and `tests/test_price_bond.py` (2 tests): spread, risk, swap hedge and value against the comparables for any clean price of FHLB 5 09/28/29. It uses the existing functions and definitions. Limited to this bond: for any other bond, the line of comparables would include FHLB 5 09/28/29, which is rich and pulls the line down | One command from a quote to what it means |
 | 2026-12-28 | III PDE | The tridiagonal system of each time step is solved by `scipy.linalg.solve_banded` instead of `numerics.linalg.solve_tridiagonal`, which stays in use for the spline and as a test of the PDE. No result changes; the times in `results/pde_method_comparison.csv` are new | One OAS takes about 1.4 instead of 4 seconds |
@@ -1691,3 +1823,20 @@ BVAL history of six bonds, 10/30 to 11/23/2026; Treasury par yields; curve, $a$ 
 - U.S. Department of the Treasury. Treasury Yield Curve Methodology. https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics/treasury-yield-curve-methodology
 - Board of Governors of the Federal Reserve System. Supervisory Stress Test Model Documentation (structure of model documentation used here). https://www.federalreserve.gov/supervisionreg/files/operational-risk-model.pdf
 - Board of Governors of the Federal Reserve System, FDIC and OCC (2026). SR 26-2: Revised Guidance on Model Risk Management (supersedes SR 11-7). https://www.federalreserve.gov/supervisionreg/srletters/sr2602.htm
+
+**Part IV**
+
+- Berger, D., Milbradt, K., Tourre, F. and Vavra, J. (2024). Refinancing Frictions, Mortgage Pricing and Redistribution. BFI Working Paper 2024-3. https://bfi.uchicago.edu/wp-content/uploads/2024/01/BFI_WP_2024-3.pdf
+- Na, Newman and Schlusche (2024). The Evolution of the Federal Reserve's Agency MBS Holdings. FEDS Notes, 20 September 2024, note 15. https://www.federalreserve.gov/econres/notes/feds-notes/the-evolution-of-the-federal-reserves-agency-mbs-holdings-20240920.html
+- Boyarchenko, N., Fuster, A. and Lucca, D. (2018). Staff Report 674, revision of June 2018 (link above). Read in full for this part.
+- Castelli, F. et al. (2014). Modeling the Budgetary Costs of FHA's Single Family Mortgage Insurance. CBO Working Paper 2014-05. https://www.cbo.gov/sites/default/files/113th-congress-2013-2014/workingpaper/45711-FHA_1.pdf
+- LSEG Yield Book (21 August 2025). Predicting daily current coupon changes using neural networks. https://www.lseg.com/en/insights/data-analytics/predicting-daily-current-coupon-changes-using-neural-networks
+- LSEG (September 2026). *FTSE Fixed Income Index Guide*, version 3.2, pp. 10–20, 40, 49–54, 131–132. https://www.lseg.com/content/dam/ftse-russell/en_us/documents/ground-rules/ftse-fixed-income-indices-guide.pdf
+- Bloomberg (January 2026). *Fixed Income Index Methodology*, pp. 81, 103–107 (link above).
+- Stein, H., Belikoff, A., Levin, K. and Tian, X. (2010). Analysis of Mortgage Backed Securities: Before and After the Credit Crisis. SSRN 955358. https://papers.ssrn.com/sol3/papers.cfm?abstract_id=955358
+- Levin, A. (2004). Interest Rate Model Selection. *Journal of Portfolio Management*, winter.
+- Parrent (February 2023). The Meandering S-Curve. *The Pipeline* 181, Andrew Davidson & Co. https://www.ad-co.com/system/files?file=2023-02%2Feaa620bdcd675b649e0a6222251d50a1%2Ftparrent_february2023.pdf
+- RiskSpan (28 November 2022). Incorporating Covid-Era Mortgage Data Without Skewing Your Models. https://riskspan.com/incorporating-covid-era-mortgage-data-without-skewing-your-models/
+- Davidson, A. and Levin, A. (2014). *Mortgage Valuation Models*, Ch. 11. Oxford University Press. https://doi.org/10.1093/acprof:oso/9780199998166.003.0012 (two prepayment multipliers fitted to TBA prices)
+- LSEG. Open Source Risk Engine, version 1.8.18.0. https://github.com/OpenSourceRisk/Engine
+- FHFA (2026). *Prepayment Monitoring Report*, third quarter 2026, Table 2. https://www.fhfa.gov/reports/prepayment-monitoring-report/2026/Q3

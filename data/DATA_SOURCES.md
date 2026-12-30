@@ -94,17 +94,17 @@ Files typed in from the second set of screenshots (bonds and swaption volatiliti
 
 FHLB 5.25 10/15/29 has no screenshot and is not used.
 
-## Not used yet (agency MBS)
+## Agency MBS (licensed, not included)
 
-Planned inputs for the next part of the project. None of them is in the repository.
+These inputs stay in `private/mbs/`, which git ignores. `src/hwoas/mbs/inputs.py` reads them; without them the MBS scripts stop and one test is skipped.
 
-| Role | Security | Identifier |
+| Item | Source | Used for |
 |---|---|---|
-| TBA benchmark | FNCL 6.5 12/26 | TBA CUSIP 01F0626C0 |
-| Main pool (low loan balance) | CB8012 | 3140QT3W7 |
-| Comparison spec pool | CB8011 | 3140QT3V9 |
-| Generic pool (TBA comparison) | MA5273 | 31418E2F6 |
+| FNCL 6.5 12/26 TBA (01F0626C0): price, collateral assumption, settlement | Bloomberg OAS1 and DES | Benchmark OAS |
+| Pool CB8012 (3140QT3W7): price | Bloomberg BVAL | OAS of the pool |
+| Pool CB8012: WAC, WAM, loan age, average loan size, November 2026 factor | Fannie Mae PoolTalk | Cash flows |
+| Mortgage rate on the trade date | Bloomberg OAS1 | Starting point of the mortgage-rate paths |
+| Weekly 30-year mortgage rate, weeks up to the trade date | FRED, MORTGAGE30US (Freddie Mac PMMS) | Prepayment estimation, burnout, lag |
+| Loan-level sample files, originations 2018-2026 | Freddie Mac Single-Family Loan-Level Dataset | Prepayment estimation |
 
-- Pool factor history: Bloomberg MTG_HIST_FACT for the three pools
-- Pool characteristics (loan size, WAC, FICO, LTV, servicer mix): Fannie Mae PoolTalk
-- Mortgage rate: FRED MORTGAGE30US (Freddie Mac PMMS 30-year)
+`data/processed/prepayment_parameters.json` is in the repository. It holds the estimated model parameters only, written by `scripts/checks/estimate_prepayment.py`; no loan can be recovered from it.

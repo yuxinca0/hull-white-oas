@@ -52,8 +52,12 @@ Filled in by hand from the test or file in the "Source" column; `python run_all.
 | Benchmarking | Callable bond | OAS over the Treasury par curve | 12.33 bp against 22.67 over SOFR; the order of the four bonds is unchanged | Reported | Reported | `results/oas_benchmark.csv` |
 | Data quality | Curve, callable bond | Time of the curve quotes: 1Y rate implied by SR3 prices vs OAS1 (3PM) and ICVS | ICVS is later than 15:00, the bond price is read as 16:00; OAS +3.05 bp on the 3PM curve | Same time | Open | `results/curve_timing.csv`, `results/oas_timing.csv` |
 | Sensitivity | Callable bond | OAS by class of uncertainty: market price, model choice, assumptions with a direction | −6.5 to +6.4; −0.5 to +0.8; −4.0 to +8.5 bp; the bond keeps the lowest OAS of the four | Reported | Reported | `results/oas_uncertainty.csv` |
-| Benchmarking | Callable bond, MBS | Model OAS vs Bloomberg OAS on the trade date | — | Reported | Pending | — |
-| Outcomes analysis | Prepayment | Backtest of model CPR vs actual CPR, last 6 months | — | Beats "last month's speed" baseline | Pending | — |
+| Benchmarking | Callable bond | Model OAS vs Bloomberg OAS on the trade date | — | Reported | Pending | — |
+| Benchmarking | MBS | Pay-up, OAS, duration and convexity vs Bloomberg OAS1 | Kept in `private/mbs/results/mbs_vs_market.csv` (licensed) | Reported | Reported | `scripts/run_mbs.py` |
+| Benchmarking | MBS | Simulated discount factors and 10-year swaptions vs closed forms | Within 0.0001; within 0.2 bp of notional | Reported | Reported | `results/mbs_rate_checks.csv` |
+| Numerical accuracy | MBS | Two standard errors, 10 × 1,024 paths | Pay-up 0.27/32, OAS gap 0.17 bp, TBA OAS 0.27 bp | 1/32, 1 bp, 1 bp | Pass | `results/mbs_convergence.csv` |
+| Sensitivity | MBS | Pay-up under 24 changes of one assumption and two joint cases | −11.4 to +25.5/32; joint −8.1 and +49.5/32 | Same sign of the gap to the market, above 2/32 | Not met: cannot tell | `results/mbs_assumptions.csv` |
+| Outcomes analysis | Prepayment | Backtest of model CPR vs actual CPR on data not seen yet (FHFA 2026Q4) | — | Reported, against "last quarter's speed" | Pending | — |
 | Outcomes analysis | Callable cross-section | Leave-one-out price error on 16 dates, line on moneyness | Inside half the bid–ask spread for 70 of 80; on 11/23 for 5 of 5, largest 0.029 per 100 | Half the bid–ask spread | Partly met | `results/comparables_loo_history.csv` |
 | Sensitivity | Callable cross-section | Richness of the deep-dive bond against the line, 20 sets of assumptions | 6.5 to 8.3 bp; the order of the six bonds never changes | Reported | Reported | `results/comparables_assumptions.csv` |
 | Outcomes analysis | Risk | Daily BVAL price changes against model predictions, 15 days, slope through the origin | 0.93 (standard error 0.15); without the call 0.53 (0.10) | 1 within 2 standard errors | Pass for this bond; 4.223% and 4% bonds 1.11 and 1.16 | `results/duration_backtest.csv` |

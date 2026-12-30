@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hwoas"
 version = "0.1.0"
-description = "Pricing an FHLB callable bond under a one-factor Hull-White model: SOFR curve, swaption calibration, PDE, OAS and hedging"
+description = "Pricing an FHLB callable bond (PDE) and an agency MBS pool (Monte Carlo) under one-factor Hull-White: SOFR curve, calibration, OAS and risk"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "openpyxl>=3.1", "pandas>=2.0", "pyyaml>=6.0", "scipy>=1.10"]

@@ -18,6 +18,15 @@ Every CSV file here is written by a script; none is edited by hand. `validation.
 | `ranking_robustness.csv`, `relative_value.csv`, `switch_analysis.csv`, `swaption_sigma.csv`, `hedge_deep_dive.csv`, `hedged_pnl.csv` | `scripts/investor_analysis.py` | [Investor analysis](../docs/methodology.md#investor-analysis-ranking-relative-value-and-hedge) |
 | `call_boundary.csv`, `oas_vs_sigma.csv`, `pde_convergence_ablation.csv` | `scripts/make_figures.py` | [Call decision](../docs/methodology.md#call-decision-and-notice-period), [PDE solver](../docs/methodology.md#crank-nicolson-pde-solver) |
 
+**Agency MBS** (`python run_all.py --mbs`; needs the licensed inputs in `private/mbs/`)
+
+| File | Written by | Method |
+|---|---|---|
+| `mbs_pay_up.csv`, `mbs_risk.csv`, `mbs_scenarios.csv` | `scripts/run_mbs.py` | [Mortgage pass-through OAS](../docs/methodology.md#part-iv-mortgage-pass-through-oas) |
+| `mbs_assumptions.csv`, `mbs_convergence.csv`, `mbs_rate_checks.csv` | `scripts/checks/mbs_checks.py` | [Mortgage pass-through OAS](../docs/methodology.md#part-iv-mortgage-pass-through-oas) |
+
+These files hold model outputs only. Comparisons with market prices are written to `private/mbs/results/`, which is not in the repository.
+
 **Checks and alternative methods** (`python run_all.py --all`)
 
 | File | Written by | Method |
