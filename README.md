@@ -126,7 +126,7 @@ Value      comparables imply OAS 30.1 bp, price 99.256
 
 - One bond and one pool on one date. The results do not show how the models perform over time.
 - The callable bond's OAS has not yet been compared with Bloomberg's.
-- The prepayment model missed the speed-up of late 2025 and the slowdown of 2026Q3. An unseen quarter is still needed to test it.
+- The prepayment model missed the speed-up of late 2025. Tested on 2026Q3, a quarter not used before, its speeds were about a third too fast.
 - Curve quotes and bond prices are not from the same moment. This could move the OAS by up to 3 bp.
 - Only at-the-money volatilities are used, although the call strike is 50 to 66 bp away from the forward rates.
 - The issuer is assumed to call whenever it is optimal. If it missed half of those calls, the OAS would be 8.5 bp higher.

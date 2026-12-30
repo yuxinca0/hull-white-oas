@@ -1723,7 +1723,16 @@ Brent's method solves for the spread $s$. Both securities use the same paths.
 | Same collateral on both sides | Pay-up and OAS gap are zero | `test_identical_collateral_has_no_pay_up` |
 | Base case | 47.7/32 and +0.4 bp, the same as the one-off script used while the methods were chosen | `test_base_case_regression` (needs the licensed inputs) |
 
-Not done yet: an out-of-sample test of the speeds. All data up to 2026Q3 have been seen; the next unseen release is FHFA's report for 2026Q4.
+**Out-of-sample test of the speeds.** The parameters use data up to 2025-09. FHFA's report for 2026Q3 was opened once, after they were fixed. The mortgage rates of the quarter are the actual ones.
+
+| Coupon | Actual CPR | Model | Speed of the previous quarter |
+|---|---|---|---|
+| 6.0% | 12.3 | 15.7 | 18.7 |
+| 6.5% | 19.2 | 25.8 | 27.7 |
+| 7.0% | 25.4 | 34.2 | 33.0 |
+| Root mean square error | | 6.7 | 7.6 |
+
+The model is about a third too fast (25.2 against 18.95 on average). It is only slightly better than repeating the previous quarter, a comparison added after the result was known. This is one quarter and three coupons, run as a one-off calculation outside the repository. It is the reason why the speed level is reported as a range.
 
 ---
 
@@ -1731,6 +1740,7 @@ Not done yet: an out-of-sample test of the speeds. All data up to 2026Q3 have be
 
 | Date | Component | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | IV Agency MBS | The FHFA 2026Q3 comparison is reported as the out-of-sample test of the speeds. The plan to wait for 2026Q4 is dropped. No code or number changes | 2026Q4 will not be published before 2027; 2026Q3 was unseen when it was used |
 | 2026-12-30 | IV Agency MBS | New package `src/hwoas/mbs/`, `scripts/run_mbs.py`, `scripts/checks/mbs_checks.py`, `scripts/checks/estimate_prepayment.py`, `tests/test_mbs.py` (12 tests), `run_all.py --mbs`, section `mbs` in `config.yaml`, results `mbs_*.csv` (six) and `data/processed/prepayment_parameters.json`. Part IV written. No callable-bond code or result changes | Second product of the project: path-dependent cash flows need Monte Carlo and a prepayment model |
 | 2026-12-28 | Code style | `scripts/run_callable.py` split into one function per table and figure; type annotations for all of `src/hwoas/`, checked for presence by ruff; interfaces for a curve (`curve/base.py`), a curve instrument and a calibration model; `end_date` and `convexity` are declared fields of the instruments. No value changes | Easier to read; nothing is attached to an object after it is created |
 | 2026-12-28 | III Pricing tool | New `scripts/price_bond.py` and `tests/test_price_bond.py` (2 tests): spread, risk, swap hedge and value against the comparables for any clean price of FHLB 5 09/28/29. It uses the existing functions and definitions. Limited to this bond: for any other bond, the line of comparables would include FHLB 5 09/28/29, which is rich and pulls the line down | One command from a quote to what it means |
